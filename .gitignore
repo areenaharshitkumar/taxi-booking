@@ -1,0 +1,41 @@
+# ---- Secrets: NEVER commit these ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# ---- Dependencies ----
+node_modules/
+
+# ---- Build output ----
+dist/
+.next/
+out/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# ---- Tests / coverage ----
+coverage/
+
+# ---- Logs ----
+*.log
+npm-debug.log*
+logs/
+
+# ---- Local data (database files, uploads, local service binaries) ----
+.local/
+storage/
+uploads/
+
+# ---- Editors / OS ----
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

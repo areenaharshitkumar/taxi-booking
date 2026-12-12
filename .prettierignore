@@ -1,0 +1,11 @@
+node_modules
+dist
+.next
+out
+build
+coverage
+.local
+package-lock.json
+next-env.d.ts
+# Documents are hand-written; Prettier would reflow their tables.
+*.md
