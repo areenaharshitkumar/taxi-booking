@@ -6,6 +6,12 @@ import { z } from 'zod';
 /** Accepts only the literal strings "true" / "false" (no surprises like "yes" or "1"). */
 const booleanFromString = z.enum(['true', 'false']).transform((value) => value === 'true');
 
+const hostName = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9.-]+$/, 'must be a plain host name such as "localhost" or "example.com"');
+
 /**
  * Every environment variable the API reads, validated at startup.
  * If anything is missing or wrong, the API refuses to start and prints which variable is the problem.
@@ -18,9 +24,28 @@ export const envSchema = z
     API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     WEB_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://localhost:3000'),
     SWAGGER_ENABLED: booleanFromString.default(false),
-    // Used from Phase 3 (database) and later phases. Validated now if present.
-    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }).optional(),
-    REDIS_URL: z.url({ protocol: /^rediss?$/ }).optional(),
+
+    /** Tenant sites live at <slug>.<TENANT_BASE_DOMAIN> (locally: bareilly.localhost). */
+    TENANT_BASE_DOMAIN: hostName.default('localhost'),
+    /** Host of the Super Admin panel (ADR-0003). */
+    PLATFORM_ADMIN_HOST: hostName.default('admin.localhost'),
+
+    /** Runtime connection: always the restricted app role (taxi_app), never the migrator. */
+    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+
+    /** HS256 key for access tokens. At least 32 characters of randomness (npm run setup:env makes 64). */
+    JWT_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
+    /** 32-byte AES-256-GCM key, as 64 hex characters, used to encrypt Super Admin TOTP secrets. */
+    TOTP_ENCRYPTION_KEY: z
+      .string()
+      .regex(/^[0-9a-fA-F]{64}$/, 'must be exactly 64 hexadecimal characters (32 bytes)'),
+    /** Cookies get the Secure flag. Browsers accept Secure cookies on http://localhost too. */
+    COOKIE_SECURE: booleanFromString.default(true),
+
+    SMTP_HOST: z.string().trim().min(1).default('127.0.0.1'),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+    MAIL_FROM: z.string().trim().min(3).default('TaxiPlatform <no-reply@taxiplatform.localhost>'),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.SWAGGER_ENABLED) {
@@ -28,6 +53,20 @@ export const envSchema = z
         code: 'custom',
         path: ['SWAGGER_ENABLED'],
         message: 'must be false in production (API docs are not public)',
+      });
+    }
+    if (env.NODE_ENV === 'production' && !env.COOKIE_SECURE) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['COOKIE_SECURE'],
+        message: 'must be true in production',
+      });
+    }
+    if (/CHANGE_ME/.test(env.JWT_ACCESS_SECRET)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['JWT_ACCESS_SECRET'],
+        message: 'still has the CHANGE_ME placeholder (run: npm run setup:env)',
       });
     }
   });
@@ -52,7 +91,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const result = envSchema.safeParse(env);
   if (!result.success) {
     throw new InvalidConfigError(
-      result.error.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`),
+      result.error.issues.map((issue) => {
+        const name = issue.path.join('.') || '(root)';
+        // Zod's "expected string, received undefined" is unclear for beginners.
+        const message =
+          issue.code === 'invalid_type' && issue.input === undefined ? 'is missing' : issue.message;
+        return `${name}: ${message}`;
+      }),
     );
   }
   return result.data;
@@ -68,4 +113,11 @@ export function loadRootEnvFile(): void {
   if (existsSync(envPath)) {
     process.loadEnvFile(envPath);
   }
+}
+
+/** Base URL of the website for a given host, keeping the scheme and port of WEB_ORIGIN (for email links). */
+export function webUrlForHost(config: AppConfig, host: string): string {
+  const origin = new URL(config.WEB_ORIGIN);
+  origin.hostname = host;
+  return origin.origin;
 }

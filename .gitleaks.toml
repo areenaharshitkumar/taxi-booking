@@ -1,0 +1,10 @@
+# Secret-scan settings (used by the CI gitleaks job). Keeps all default rules.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public data that is not a secret"
+paths = [
+  # Public list of the most common passwords (SecLists / NCSC, MIT). Used to REJECT weak passwords.
+  '''apps/api/src/auth/password/common-passwords\.txt''',
+]

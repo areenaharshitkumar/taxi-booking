@@ -1,6 +1,16 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { AuditModule } from './audit/audit.service';
+import { AccessGuard } from './auth/access.guard';
+import { AuthModule } from './auth/auth.module';
+import { HttpExceptionFilter } from './common/http-exception.filter';
 import { APP_CONFIG, type AppConfig } from './config/env';
 import { HealthModule } from './health/health.module';
+import { MailModule } from './mail/mail.module';
+import { PrismaModule } from './prisma/prisma.module';
+import { RedisModule } from './redis/redis.module';
+import { CsrfGuard } from './security/csrf.guard';
+import { RateLimitGuard } from './security/rate-limit';
 
 @Module({})
 export class AppModule {
@@ -9,8 +19,16 @@ export class AppModule {
     return {
       module: AppModule,
       global: true,
-      imports: [HealthModule],
-      providers: [{ provide: APP_CONFIG, useValue: config }],
+      imports: [PrismaModule, RedisModule, MailModule, AuditModule, AuthModule, HealthModule],
+      providers: [
+        { provide: APP_CONFIG, useValue: config },
+        { provide: APP_FILTER, useClass: HttpExceptionFilter },
+        // Global guards run in this order for every route (06 §4):
+        // rate limit → CSRF → access (deny by default, login, tenant match, permissions).
+        { provide: APP_GUARD, useClass: RateLimitGuard },
+        { provide: APP_GUARD, useClass: CsrfGuard },
+        { provide: APP_GUARD, useExisting: AccessGuard },
+      ],
       exports: [APP_CONFIG],
     };
   }
