@@ -182,16 +182,33 @@ It must say `OK` and show a Redis version of 6.2 or higher.
 
 ---
 
-## 6. Final check
+## 6. Database: roles, tables and demo data (once)
+
+PostgreSQL must be running. These three commands only touch the databases on your own PC.
+
+```powershell
+npm run db:setup     # creates the users taxi_migrator + taxi_app and the databases taxi_dev, taxi_test, taxi_shadow
+npm run db:migrate   # creates/updates the tables in taxi_dev
+npm run db:seed      # FAKE demo data: 2 taxi companies, one user per role, a Super Admin
+```
+
+- `db:setup` uses the passwords already in `.env` (never printed). Running it again is safe.
+- `db:seed` prints the demo logins. **Every demo account uses the fake password `DevOnly-Taxi-2026!`.**
+  Running it again resets the demo passwords and unlocks the demo accounts.
+- The automated tests use `taxi_test` and Redis database 1, so they never touch your demo data.
+
+---
+
+## 7. Final check
 
 ```powershell
 npm run doctor
 ```
-All lines must say `OK`.
+All lines must say `OK`. The `postgres` line now also logs in as `taxi_app` and checks the tables exist.
 
 ---
 
-## 7. Daily use
+## 8. Daily use
 
 ```powershell
 npm run services:start   # Plan B services only (Plan A services start with Windows)
@@ -205,9 +222,17 @@ Open:
 - API documentation (Swagger): http://localhost:4000/api/docs
 - Email inbox (Mailpit): http://localhost:8025
 
+### Trying the login (Phase 3, before the login pages exist)
+1. Open Swagger: http://localhost:4000/api/docs
+2. Run **GET /api/v1/auth/csrf** and copy `csrfToken`.
+3. Click **Authorize**: put the token in **csrf** (X-CSRF-Token) and `bareilly` in **tenant** (X-Tenant).
+4. Run **POST /api/v1/auth/login** with `owner@demo-bareilly.test` / `DevOnly-Taxi-2026!`, then **GET /api/v1/auth/me**.
+5. **Forgot password:** POST /api/v1/auth/forgot-password, open Mailpit, copy the part after `#token=` into POST /api/v1/auth/reset-password.
+6. **Super Admin:** POST /api/v1/platform/auth/login (`superadmin@taxiplatform.test`) → POST /platform/auth/totp/setup with the `challengeId` → paste the `qrCodeDataUrl` into a new browser tab and scan it with an authenticator app (Google/Microsoft Authenticator, Aegis…) → POST /platform/auth/totp/confirm with the 6-digit code. The 10 recovery codes are shown **once**.
+
 ---
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 | Problem | What to do |
 |---|---|
@@ -218,3 +243,8 @@ Open:
 | PowerShell says **running scripts is disabled** | Run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` (only affects your user), or use `npm.cmd` instead of `npm`. |
 | A service started with Plan B does not start | Read its log in `C:\Users\<you>\dev\taxi-dev\logs\`. |
 | `npm run services:status` | Shows which services are running. |
+| `doctor` says **cannot log in as taxi_app** | Run `npm run db:setup` (creates the database users from `.env`). |
+| `doctor` says **tables are missing** | Run `npm run db:migrate`. |
+| Tests fail with **Could not prepare the test database** | Start the services (`npm run services:start`) and run `npm run db:setup` once. |
+| Login answers **Too many attempts** | Wait one minute (5 login tries per minute per computer). |
+| Demo login says **Email or password is wrong** after many tries | The account is locked for 15 minutes; `npm run db:seed` unlocks the demo accounts. |

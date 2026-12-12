@@ -4,7 +4,8 @@ Multi-tenant taxi booking SaaS (working name). First customer: a taxi business i
 Requirements and architecture: see [`docs/`](docs/) (start with `docs/01-PRD.md` and `docs/08-ROADMAP.md`).
 Progress: [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
-> Status: **Phase 2 - repository and development setup.** No business features yet.
+> Status: **Phase 3 - database and authentication** (login, sessions, roles & permissions, Super Admin 2-step login).
+> No booking features yet.
 
 ---
 
@@ -24,17 +25,24 @@ You need Windows, the VS Code editor, and about 30 minutes the first time.
    ```powershell
    npm run setup:env
    ```
-5. **Check that everything is ready:**
+5. **Create the database and fake demo data** (see `docs/LOCAL_SETUP_WINDOWS.md` §6):
+   ```powershell
+   npm run db:setup
+   npm run db:migrate
+   npm run db:seed
+   ```
+   Every demo account uses the fake password `DevOnly-Taxi-2026!`.
+6. **Check that everything is ready:**
    ```powershell
    npm run doctor
    ```
    Every line should say `OK`.
-6. **Start the app:**
+7. **Start the app:**
    ```powershell
    npm run dev
    ```
    Wait until you see `API running` and `Ready`. Stop with `Ctrl + C`.
-7. **Open in your browser:**
+8. **Open in your browser:**
    - Website: http://localhost:3000, which should show **API status: Online**
    - API health check: http://localhost:4000/api/v1/health
    - API documentation (Swagger): http://localhost:4000/api/docs
@@ -49,11 +57,17 @@ You need Windows, the VS Code editor, and about 30 minutes the first time.
 | `npm run dev:api` / `npm run dev:web` | Start only one of them |
 | `npm run doctor` | Check Node, `.env`, PostgreSQL, Redis/Memurai and Mailpit |
 | `npm run services:start` / `services:stop` / `services:status` | Start/stop services installed from zip files (Plan B) |
+| `npm run db:setup` | Create the database users and databases (local, safe to repeat) |
+| `npm run db:migrate` | Apply database migrations to `taxi_dev` |
+| `npm run db:seed` | Fill `taxi_dev` with FAKE demo data (2 companies, every role) |
+| `npm run db:status` | Show which migrations are applied |
+| `npm run db:migrate:new -- --name <what>` | Create a new migration from schema changes (developers) |
+| `npm run admin:break-glass -- --email <x> --confirm` | Emergency reset of a Super Admin's 2-step login (`docs/RUNBOOK_BREAK_GLASS.md`) |
 | `npm run check` | Everything CI runs: format check, lint, typecheck, build, tests |
 | `npm run lint` | Code-quality rules (ESLint) |
 | `npm run typecheck` | TypeScript type checks |
 | `npm run build` | Production build of all parts |
-| `npm test` | Automated tests |
+| `npm test` | Automated tests (needs PostgreSQL + Redis running; uses `taxi_test`) |
 | `npm run format` | Auto-format the code (Prettier) |
 
 ---
@@ -65,8 +79,9 @@ apps/
   api/          NestJS backend (REST API under /api/v1, Swagger at /api/docs)
   web/          Next.js website (customer site and dashboards, later phases)
 packages/
-  shared/       Types and constants shared by API and website
-scripts/        Helper scripts: dev, doctor, services, setup-env (no extra libraries)
+  shared/       Types and constants shared by API and website (error codes, permissions, roles)
+prisma/         Database schema and migrations (Prisma)
+scripts/        Helper scripts: dev, doctor, services, setup-env, db-setup
 docs/           Requirements, architecture, decisions (ADRs), setup guide, progress
 .github/        CI (GitHub Actions) and Dependabot
 ```

@@ -99,7 +99,32 @@ const checks = {
     if (answer !== 'S' && answer !== 'N') {
       throw new Error(`something answered on port ${port}, but it is not PostgreSQL`);
     }
-    return `PostgreSQL is answering on ${url.hostname}:${port} (login is checked in Phase 3)`;
+    // Log in as the app role and check the migrations were applied.
+    const { default: pg } = await import('pg');
+    const client = new pg.Client({
+      connectionString: url.toString(),
+      connectionTimeoutMillis: TIMEOUT_MS,
+    });
+    try {
+      await client.connect();
+    } catch (error) {
+      if (/does not exist|password authentication failed/i.test(error.message)) {
+        throw new Error(
+          `cannot log in as ${url.username} (${error.message}). Run: npm run db:setup`,
+        );
+      }
+      throw error;
+    }
+    try {
+      const { rows } = await client.query(
+        "SELECT to_regclass('public.users') IS NOT NULL AS ready",
+      );
+      if (!rows[0]?.ready)
+        throw new Error('logged in, but the tables are missing. Run: npm run db:migrate');
+      return `PostgreSQL on ${url.hostname}:${port}: login as ${url.username} OK, tables present`;
+    } finally {
+      await client.end();
+    }
   },
 
   async redis() {
