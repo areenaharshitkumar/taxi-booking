@@ -9,3 +9,4 @@ package-lock.json
 next-env.d.ts
 # Documents are hand-written; Prettier would reflow their tables.
 *.md
+apps/api/src/generated

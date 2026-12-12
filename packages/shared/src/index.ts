@@ -10,6 +10,9 @@ export const DEFAULT_APP_NAME = 'TaxiPlatform';
 export const API_PREFIX = 'api';
 export const API_VERSION = '1';
 
+export * from './errors';
+export * from './permissions';
+
 /** Response of GET /api/v1/health. Deliberately minimal: no internal details are leaked. */
 export interface HealthResponse {
   status: 'ok';

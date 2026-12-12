@@ -1,0 +1,32 @@
+/**
+ * Error codes returned by the API in { error: { code, message, details?, requestId } }
+ * (docs/06-API-ARCHITECTURE.md §5–6). Shared so the website can translate them.
+ */
+export const ERROR_CODES = [
+  'VALIDATION_FAILED',
+  'PASSWORD_TOO_WEAK',
+  'UNAUTHENTICATED',
+  'TOKEN_EXPIRED',
+  'INVALID_CREDENTIALS',
+  'INVALID_TOKEN',
+  'TOTP_INVALID',
+  'FORBIDDEN',
+  'CSRF_INVALID',
+  'TENANT_SUSPENDED',
+  'NOT_FOUND',
+  'ALREADY_EXISTS',
+  'RATE_LIMITED',
+  'NOT_ENABLED',
+  'INTERNAL_ERROR',
+] as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+export interface ApiErrorBody {
+  error: {
+    code: ErrorCode;
+    message: string;
+    details?: Record<string, unknown>;
+    requestId?: string;
+  };
+}

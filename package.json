@@ -13,7 +13,7 @@
     "npm": ">=11.0.0"
   },
   "scripts": {
-    "postinstall": "npm run build -w @taxi/shared",
+    "postinstall": "npm run build -w @taxi/shared && npm run db:generate",
     "dev": "node scripts/dev.mjs",
     "dev:api": "npm run dev -w @taxi/api",
     "dev:web": "npm run dev -w @taxi/web",
@@ -26,10 +26,20 @@
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test",
     "doctor": "node scripts/doctor.mjs",
     "setup:env": "node scripts/setup-env.mjs",
+    "db:setup": "node scripts/db-setup.mjs",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:migrate:new": "prisma migrate dev --create-only",
+    "db:status": "prisma migrate status",
+    "db:seed": "npm run seed -w @taxi/api",
+    "admin:break-glass": "npm run break-glass -w @taxi/api --",
     "services:init": "node scripts/services.mjs init",
     "services:start": "node scripts/services.mjs start",
     "services:stop": "node scripts/services.mjs stop",
     "services:status": "node scripts/services.mjs status"
+  },
+  "overrides": {
+    "effect": "^3.22.6"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
@@ -38,6 +48,7 @@
     "eslint-config-prettier": "^10.2.0",
     "globals": "^17.15.0",
     "prettier": "^3.10.0",
+    "prisma": "^7.10.1",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.75.0"
   }

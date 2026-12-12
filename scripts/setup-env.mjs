@@ -22,6 +22,18 @@ function randomPassword(length = 24) {
 /** Name of the variable set on a .env line, or undefined for comments / empty lines. */
 const variableName = (line) => /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line)?.[1];
 
+/**
+ * Replaces CHANGE_ME on one line. Keys and secrets (names ending in _KEY or _SECRET) get 32 random
+ * bytes as 64 hex characters; everything else (passwords) gets a URL-safe random password.
+ */
+function fillLine(line) {
+  const name = variableName(line) ?? '';
+  const isKey = /_(KEY|SECRET)$/.test(name);
+  return line.replace(/CHANGE_ME/g, () =>
+    isKey ? randomBytes(32).toString('hex') : randomPassword(),
+  );
+}
+
 if (existsSync(envPath)) {
   // Never overwrite: only ADD variables that are new in .env.example (e.g. after an update).
   const current = readFileSync(envPath, 'utf8');
@@ -36,7 +48,7 @@ if (existsSync(envPath)) {
     console.log('.env already exists and is complete - left unchanged.');
     process.exit(0);
   }
-  const added = missing.map((line) => line.replace(/CHANGE_ME/g, () => randomPassword()));
+  const added = missing.map(fillLine);
   const separator = current.endsWith('\n') ? '' : '\n';
   writeFileSync(envPath, `${current}${separator}${added.join('\n')}\n`, 'utf8');
   console.log(
@@ -46,11 +58,9 @@ if (existsSync(envPath)) {
   process.exit(0);
 }
 
-let replaced = 0;
-const content = readFileSync(examplePath, 'utf8').replace(/CHANGE_ME/g, () => {
-  replaced += 1;
-  return randomPassword();
-});
+const exampleLines = readFileSync(examplePath, 'utf8').split('\n');
+const replaced = exampleLines.filter((line) => line.includes('CHANGE_ME')).length;
+const content = exampleLines.map(fillLine).join('\n');
 writeFileSync(envPath, content, { encoding: 'utf8', flag: 'wx' });
 console.log(`.env created with ${replaced} generated local password(s) (not shown).`);
 console.log('It is git-ignored. Never paste it in chat or upload it anywhere.');

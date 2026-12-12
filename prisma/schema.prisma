@@ -1,0 +1,334 @@
+// TaxiPlatform database schema (Phase 3: platform, identity & access, sessions, audit).
+// Source of truth for the design: docs/05-DB-SCHEMA-PROPOSAL.md. Later phases add tables via new migrations.
+//
+// Conventions (05 §1):
+//   - tables/columns snake_case (@@map/@map), models PascalCase
+//   - uuid primary keys from gen_random_uuid()
+//   - every tenant-owned table has tenant_id and UNIQUE (tenant_id, id); children use composite FKs,
+//     so the database itself refuses a row that points into another tenant
+//   - timestamps are timestamptz (UTC)
+//   - CHECK constraints, grants and other things Prisma cannot express live as raw SQL in the migrations
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../apps/api/src/generated/prisma"
+  moduleFormat    = "cjs"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------- enums
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+
+  @@map("tenant_status")
+}
+
+enum DomainType {
+  SUBDOMAIN
+  CUSTOM
+
+  @@map("domain_type")
+}
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  DISABLED
+
+  @@map("user_status")
+}
+
+enum AuthTokenPurpose {
+  INVITE
+  RESET_PASSWORD
+  VERIFY_EMAIL
+  GUEST_BOOKING
+
+  @@map("auth_token_purpose")
+}
+
+enum ActorType {
+  USER
+  PLATFORM_ADMIN
+  CUSTOMER
+  SYSTEM
+
+  @@map("actor_type")
+}
+
+// ---------------------------------------------------------------- platform & tenants
+
+/// A taxi company using the platform. Platform table (no RLS).
+model Tenant {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug             String       @unique
+  displayName      String       @map("display_name")
+  legalName        String?      @map("legal_name")
+  status           TenantStatus @default(ACTIVE)
+  suspensionReason String?      @map("suspension_reason")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  domains      TenantDomain[]
+  users        User[]
+  roles        Role[]
+  sessions     AuthSession[]
+  authTokens   AuthToken[]
+  auditLogs    AuditLog[]
+  rolePerms    RolePermission[]
+  userRoles    UserRole[]
+
+  @@map("tenants")
+}
+
+/// Host names that lead to a tenant (subdomain now, custom domains later).
+model TenantDomain {
+  id         String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String     @map("tenant_id") @db.Uuid
+  host       String     @unique
+  type       DomainType
+  isPrimary  Boolean    @default(false) @map("is_primary")
+  verifiedAt DateTime?  @map("verified_at") @db.Timestamptz(6)
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId], map: "tenant_domains_one_primary", where: raw("is_primary"))
+  @@map("tenant_domains")
+}
+
+/// Catalogue of product modules (inserted by migration, read-only for the app).
+model Module {
+  key         String @id
+  name        String
+  description String
+
+  permissions Permission[]
+
+  @@map("modules")
+}
+
+/// Catalogue of permissions (inserted by migration, read-only for the app).
+model Permission {
+  key         String @id
+  moduleKey   String @map("module_key")
+  description String
+
+  module Module           @relation(fields: [moduleKey], references: [key], onDelete: Restrict)
+  roles  RolePermission[]
+
+  @@map("permissions")
+}
+
+// ---------------------------------------------------------------- identity & access
+
+/// Super Admins of the platform. Separate from tenant users on purpose (ADR-0006).
+model PlatformAdmin {
+  id                  String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email               String     @unique
+  name                String
+  passwordHash        String     @map("password_hash")
+  status              UserStatus @default(ACTIVE)
+  failedLoginCount    Int        @default(0) @map("failed_login_count")
+  lockedUntil         DateTime?  @map("locked_until") @db.Timestamptz(6)
+  lastLoginAt         DateTime?  @map("last_login_at") @db.Timestamptz(6)
+  /// AES-256-GCM encrypted TOTP secret (key from env). Null until 2-step login is set up.
+  totpSecretEncrypted String?    @map("totp_secret_encrypted")
+  totpEnabledAt       DateTime?  @map("totp_enabled_at") @db.Timestamptz(6)
+  /// Last accepted 30-second TOTP step; the same code can never be used twice.
+  totpLastUsedStep    BigInt?    @map("totp_last_used_step")
+  createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  recoveryCodes PlatformAdminRecoveryCode[]
+  sessions      AuthSession[]
+
+  @@map("platform_admins")
+}
+
+/// Single-use recovery codes for Super Admin 2-step login. Only argon2id hashes are stored.
+model PlatformAdminRecoveryCode {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  platformAdminId String    @map("platform_admin_id") @db.Uuid
+  codeHash        String    @map("code_hash")
+  batchId         String    @map("batch_id") @db.Uuid
+  usedAt          DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  admin PlatformAdmin @relation(fields: [platformAdminId], references: [id], onDelete: Cascade)
+
+  @@index([platformAdminId])
+  @@map("platform_admin_recovery_codes")
+}
+
+/// A person who logs in to one tenant: owner, staff, driver or registered customer.
+model User {
+  id               String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String     @map("tenant_id") @db.Uuid
+  email            String
+  mobile           String?
+  name             String
+  /// argon2id hash. Null while the user is INVITED.
+  passwordHash     String?    @map("password_hash")
+  emailVerifiedAt  DateTime?  @map("email_verified_at") @db.Timestamptz(6)
+  status           UserStatus @default(INVITED)
+  failedLoginCount Int        @default(0) @map("failed_login_count")
+  lockedUntil      DateTime?  @map("locked_until") @db.Timestamptz(6)
+  lastLoginAt      DateTime?  @map("last_login_at") @db.Timestamptz(6)
+  deletedAt        DateTime?  @map("deleted_at") @db.Timestamptz(6)
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  roles      UserRole[]
+  sessions   AuthSession[]
+  authTokens AuthToken[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, email], map: "users_tenant_email_active_key", where: raw("deleted_at IS NULL"))
+  @@map("users")
+}
+
+/// A named bundle of permissions inside one tenant (system templates + later custom roles).
+model Role {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  key       String
+  name      String
+  isSystem  Boolean  @default(false) @map("is_system")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  permissions RolePermission[]
+  users       UserRole[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, key])
+  @@map("roles")
+}
+
+model RolePermission {
+  tenantId      String @map("tenant_id") @db.Uuid
+  roleId        String @map("role_id") @db.Uuid
+  permissionKey String @map("permission_key")
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  role       Role       @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionKey], references: [key], onDelete: Restrict)
+
+  @@id([roleId, permissionKey])
+  @@index([tenantId, roleId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Cascade)
+  role   Role   @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@index([tenantId, roleId])
+  @@map("user_roles")
+}
+
+// ---------------------------------------------------------------- sessions & tokens
+
+/// One login on one device. Exactly one of user_id / platform_admin_id is set (CHECK in SQL).
+model AuthSession {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String?   @map("tenant_id") @db.Uuid
+  userId          String?   @map("user_id") @db.Uuid
+  platformAdminId String?   @map("platform_admin_id") @db.Uuid
+  ip              String?   @db.Inet
+  userAgent       String?   @map("user_agent")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt      DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  /// Hard end of the session regardless of refreshes (used for Super Admin sessions).
+  absoluteExpiresAt DateTime? @map("absolute_expires_at") @db.Timestamptz(6)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokeReason    String?   @map("revoke_reason")
+
+  tenant        Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user          User?          @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Cascade)
+  platformAdmin PlatformAdmin? @relation(fields: [platformAdminId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([tenantId, userId])
+  @@index([platformAdminId])
+  @@map("auth_sessions")
+}
+
+/// Rotating refresh tokens. Only the SHA-256 hash of the random token is stored.
+model RefreshToken {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId    String    @map("session_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt       DateTime? @map("used_at") @db.Timestamptz(6)
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  session AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("refresh_tokens")
+}
+
+/// Single-use emailed tokens (invite, password reset, email verification). Only hashes are stored.
+/// booking_id (for GUEST_BOOKING) is added in Phase 9 together with the bookings table.
+model AuthToken {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String           @map("tenant_id") @db.Uuid
+  userId    String?          @map("user_id") @db.Uuid
+  purpose   AuthTokenPurpose
+  tokenHash String           @unique @map("token_hash")
+  expiresAt DateTime         @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime?        @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User?  @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, userId, purpose])
+  @@map("auth_tokens")
+}
+
+// ---------------------------------------------------------------- audit
+
+/// Append-only record of security-relevant and business actions. The app role may only INSERT and SELECT.
+model AuditLog {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String?   @map("tenant_id") @db.Uuid
+  actorType  ActorType @map("actor_type")
+  actorId    String?   @map("actor_id") @db.Uuid
+  action     String
+  entityType String?   @map("entity_type")
+  entityId   String?   @map("entity_id") @db.Uuid
+  /// Field names + old/new values for business fields. Never passwords, tokens or full payment details.
+  changes    Json?
+  ip         String?   @db.Inet
+  userAgent  String?   @map("user_agent")
+  requestId  String?   @map("request_id")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([tenantId, entityType, entityId])
+  @@index([action, createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
