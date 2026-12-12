@@ -11,7 +11,9 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en">
+    // Browser extensions (e.g. Scribe) add attributes to <html> before React hydrates.
+    // This only silences attribute mismatches on <html> itself (one level), not on its children.
+    <html lang="en" suppressHydrationWarning>
       <body className="min-h-dvh antialiased">{children}</body>
     </html>
   );
