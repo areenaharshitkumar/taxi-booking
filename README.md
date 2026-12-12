@@ -1,0 +1,79 @@
+# TaxiPlatform
+
+Multi-tenant taxi booking SaaS (working name). First customer: a taxi business in Bareilly, Uttar Pradesh.
+Requirements and architecture: see [`docs/`](docs/) (start with `docs/01-PRD.md` and `docs/08-ROADMAP.md`).
+Progress: [`docs/PROGRESS.md`](docs/PROGRESS.md).
+
+> Status: **Phase 2 - repository and development setup.** No business features yet.
+
+---
+
+## Quick start (step by step, for beginners)
+
+You need Windows, the VS Code editor, and about 30 minutes the first time.
+
+1. **Open the project.** In VS Code: File → Open Folder → choose the `taxi-saas-kit` folder.
+   Then Terminal → New Terminal.
+2. **Install the local tools** (database, job queue, fake email inbox) by following
+   [`docs/LOCAL_SETUP_WINDOWS.md`](docs/LOCAL_SETUP_WINDOWS.md). No Docker, no cloud, no paid services.
+3. **Install the project libraries** (into this folder only, no admin needed):
+   ```powershell
+   npm install
+   ```
+4. **Create your local settings file** `.env` (passwords are generated for you and never shown):
+   ```powershell
+   npm run setup:env
+   ```
+5. **Check that everything is ready:**
+   ```powershell
+   npm run doctor
+   ```
+   Every line should say `OK`.
+6. **Start the app:**
+   ```powershell
+   npm run dev
+   ```
+   Wait until you see `API running` and `Ready`. Stop with `Ctrl + C`.
+7. **Open in your browser:**
+   - Website: http://localhost:3000, which should show **API status: Online**
+   - API health check: http://localhost:4000/api/v1/health
+   - API documentation (Swagger): http://localhost:4000/api/docs
+
+---
+
+## Useful commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Start API (port 4000) and website (port 3000) together |
+| `npm run dev:api` / `npm run dev:web` | Start only one of them |
+| `npm run doctor` | Check Node, `.env`, PostgreSQL, Redis/Memurai and Mailpit |
+| `npm run services:start` / `services:stop` / `services:status` | Start/stop services installed from zip files (Plan B) |
+| `npm run check` | Everything CI runs: format check, lint, typecheck, build, tests |
+| `npm run lint` | Code-quality rules (ESLint) |
+| `npm run typecheck` | TypeScript type checks |
+| `npm run build` | Production build of all parts |
+| `npm test` | Automated tests |
+| `npm run format` | Auto-format the code (Prettier) |
+
+---
+
+## Project structure
+
+```
+apps/
+  api/          NestJS backend (REST API under /api/v1, Swagger at /api/docs)
+  web/          Next.js website (customer site and dashboards, later phases)
+packages/
+  shared/       Types and constants shared by API and website
+scripts/        Helper scripts: dev, doctor, services, setup-env (no extra libraries)
+docs/           Requirements, architecture, decisions (ADRs), setup guide, progress
+.github/        CI (GitHub Actions) and Dependabot
+```
+
+## Rules that always apply
+
+- **Never commit `.env`** or any password/key. Only `.env.example` (placeholders) is committed.
+- Paid/external services (SMS, WhatsApp, payments, maps, cloud) stay **disabled** until the owner enables them.
+  See `docs/INTEGRATIONS.md`.
+- Every change must pass `npm run check` before it is considered done.

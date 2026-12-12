@@ -1,0 +1,219 @@
+# Local Setup on Windows (no Docker)
+
+This guide sets up everything needed to run TaxiPlatform **on your own Windows PC**.
+Docker is not used (it cannot run on this PC, see `docs/decisions/ADR-0009-native-windows-dev-no-docker.md`).
+
+- Everything runs on **localhost (127.0.0.1) only**. Nothing is reachable from the internet.
+- **No cloud accounts, no API keys, no paid services.**
+- Every service has a **Plan A** (normal installer, needs administrator rights) and a
+  **Plan B** (zip file in your user folder, **no administrator rights needed**).
+- After each step there is a **check** command. Do not continue until the check says `OK`.
+
+> Tip: run all commands in the **VS Code terminal** (Terminal → New Terminal), opened in the
+> `taxi-saas-kit` folder. The terminal is PowerShell.
+
+---
+
+## 0. What you will have at the end
+
+| Tool | What it is for | Port (localhost only) |
+|---|---|---|
+| Node.js 24 LTS | Runs the API and the website | - |
+| Git | Saves versions of the code | - |
+| PostgreSQL 17 | The database (used from Phase 3) | 5432 |
+| Memurai Developer **or** Redis | Background job queue for BullMQ (used in later phases) | 6379 |
+| Mailpit | A fake email inbox: the app "sends" emails here, nothing really goes out | 1025 (SMTP), 8025 (inbox page) |
+| API (NestJS) | The backend | 4000 |
+| Website (Next.js) | The frontend | 3000 |
+
+Plan B services all live in one folder: **`C:\Users\<you>\dev\taxi-dev`** (called "services folder" below).
+
+---
+
+## 1. Node.js and Git
+
+Both are already installed on this PC (Node.js 24.14, Git 2.37).
+
+**Check:**
+```powershell
+node -v      # must show v24.x
+npm -v       # must show 11.x
+git --version
+```
+
+*Optional later:* update Node.js to the newest 24.x (some tools ask for 24.15+; this only shows a warning today).
+
+---
+
+## 2. Project dependencies and the `.env` file
+
+```powershell
+npm install          # downloads the libraries into the project folder (node_modules). No admin needed.
+npm run setup:env    # creates .env from .env.example with random local passwords (not shown)
+```
+
+`.env` holds your local settings and passwords. It is **git-ignored**: never paste it in chat,
+never upload it anywhere.
+
+**Check:**
+```powershell
+npm run doctor -- node env
+```
+
+---
+
+## 3. Mailpit (fake email inbox)
+
+Mailpit is a single program. There is no installer, so **Plan B is the only plan** (no admin needed).
+
+1. Download **`mailpit-windows-amd64.zip`** from the official releases page:
+   https://github.com/axllent/mailpit/releases/latest
+2. Create the folder `C:\Users\<you>\dev\taxi-dev\mailpit` and extract `mailpit.exe` into it.
+3. Start it:
+   ```powershell
+   npm run services:start -- mailpit
+   ```
+4. If Windows Firewall asks for network access, click **Cancel** (it only needs localhost).
+
+**Check:**
+```powershell
+npm run doctor -- mailpit
+```
+Then open http://localhost:8025 in your browser: you should see an empty inbox.
+
+---
+
+## 4. PostgreSQL 17 (database)
+
+### Plan A: installer (needs administrator)
+
+1. Download the Windows x86-64 installer for **PostgreSQL 17** from the official PostgreSQL download page
+   (https://www.postgresql.org/download/windows/ → "Download the installer", made by EDB).
+2. Run it. When asked:
+   - Components: **PostgreSQL Server** and **Command Line Tools** (pgAdmin optional, **Stack Builder: untick**).
+   - Password for the `postgres` superuser: choose a strong one and save it in a password manager.
+     Do **not** put it in chat.
+   - Port: **5432**. Locale: default.
+3. **Make it localhost-only** (the installer listens on all network cards by default):
+   - Open Notepad **as administrator**, open `C:\Program Files\PostgreSQL\17\data\postgresql.conf`.
+   - Find the line `listen_addresses = '*'` and change it to `listen_addresses = 'localhost'`. Save.
+   - Press `Win + R`, type `services.msc`, find **postgresql-x64-17**, right-click → **Restart**.
+
+PostgreSQL now starts automatically with Windows.
+
+**Check:**
+```powershell
+npm run doctor -- postgres
+& "C:\Program Files\PostgreSQL\17\bin\psql.exe" -h 127.0.0.1 -U postgres -c "select version();"
+```
+(The second command asks for the `postgres` password.)
+
+### Plan B: zip, no administrator
+
+1. Download the **binaries zip** for PostgreSQL 17 (Windows x86-64) from EDB:
+   https://www.enterprisedb.com/download-postgresql-binaries (about 370 MB).
+2. Extract it into the services folder, so that this file exists:
+   `C:\Users\<you>\dev\taxi-dev\pgsql\bin\pg_ctl.exe`
+3. Create the database folder (one time only). It asks you to choose the `postgres` superuser password twice:
+   ```powershell
+   $dev = "$env:USERPROFILE\dev\taxi-dev"
+   & "$dev\pgsql\bin\initdb.exe" -D "$dev\pgdata" -U postgres -A scram-sha-256 -E UTF8 --no-locale --pwprompt
+   ```
+4. Start it (localhost only is enforced by the script):
+   ```powershell
+   npm run services:start -- postgres
+   ```
+
+Plan B PostgreSQL does **not** start automatically with Windows: run `npm run services:start` after each restart.
+
+**Check:**
+```powershell
+npm run doctor -- postgres
+& "$env:USERPROFILE\dev\taxi-dev\pgsql\bin\psql.exe" -h 127.0.0.1 -U postgres -c "select version();"
+```
+
+> The application's own database users (`taxi_app`, `taxi_migrator`) and the `taxi_dev` database are
+> created in **Phase 3**, with your OK.
+
+---
+
+## 5. Redis-compatible server (for BullMQ background jobs)
+
+BullMQ needs Redis 6.2 or newer. Either option works; the app does not care which one runs.
+
+### Plan A: Memurai Developer (installer, needs administrator)
+
+Memurai is a Redis-compatible server made for Windows. The **Developer** edition is free for
+development and testing only (never used in production, see ADR-0009).
+
+1. Download **Memurai Developer** from https://www.memurai.com/ (Download → Developer edition).
+2. Run the installer with the default options (port **6379**). It installs a Windows service.
+3. Set the password from your `.env`:
+   - Open `.env` in VS Code and copy the password part of `REDIS_URL` (the text between `redis://:` and `@`).
+   - Open Notepad **as administrator**, open `C:\Program Files\Memurai\memurai.conf`.
+   - Make sure these lines exist (add them at the end if needed):
+     ```
+     bind 127.0.0.1
+     requirepass <the password you copied>
+     maxmemory-policy noeviction
+     ```
+   - `services.msc` → **Memurai** → right-click → **Restart**.
+
+### Plan B: Redis for Windows (zip, no administrator)
+
+Redis itself does not publish Windows builds. This uses the open-source community build
+from https://github.com/redis-windows/redis-windows (local development only).
+
+1. Download **`Redis-<version>-Windows-x64-msys2.zip`** (the one **without** "with-Service") from
+   https://github.com/redis-windows/redis-windows/releases/latest
+2. Extract it into `C:\Users\<you>\dev\taxi-dev\redis`, so that `redis-server.exe` is inside that folder
+   (or one folder deeper).
+3. Start it. The script writes a localhost-only config with the password from `.env`:
+   ```powershell
+   npm run services:start -- redis
+   ```
+
+**Check (both plans):**
+```powershell
+npm run doctor -- redis
+```
+It must say `OK` and show a Redis version of 6.2 or higher.
+
+---
+
+## 6. Final check
+
+```powershell
+npm run doctor
+```
+All lines must say `OK`.
+
+---
+
+## 7. Daily use
+
+```powershell
+npm run services:start   # Plan B services only (Plan A services start with Windows)
+npm run dev              # starts the API and the website together; stop with Ctrl + C
+npm run services:stop    # optional, at the end of the day
+```
+
+Open:
+- Website: http://localhost:3000 (should show **API status: Online**)
+- API health: http://localhost:4000/api/v1/health
+- API documentation (Swagger): http://localhost:4000/api/docs
+- Email inbox (Mailpit): http://localhost:8025
+
+---
+
+## 8. Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| `doctor` says **connection refused** | The service is not running. Plan A: `services.msc` → start it. Plan B: `npm run services:start`. |
+| `doctor` says **Redis needs a password** / **rejected the password** | The password in `REDIS_URL` (`.env`) and in the Redis/Memurai config are different. Plan B: just restart with `npm run services:stop` then `npm run services:start`. |
+| **Port already in use** | Something else uses the port. Find it: `netstat -ano | findstr :5432` (change the number), then ask Claude. |
+| Installer says **administrator required** or is blocked | Use **Plan B** for that service. |
+| PowerShell says **running scripts is disabled** | Run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` (only affects your user), or use `npm.cmd` instead of `npm`. |
+| A service started with Plan B does not start | Read its log in `C:\Users\<you>\dev\taxi-dev\logs\`. |
+| `npm run services:status` | Shows which services are running. |
