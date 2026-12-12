@@ -17,10 +17,24 @@ jobs:
   checks:
     name: Format, lint, typecheck, build, test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
-      # CI never needs real secrets; the app uses safe defaults for tests.
+      # CI never needs real secrets. Database/Redis passwords and keys are generated per run (below).
       NODE_ENV: test
+    # Throw-away PostgreSQL and Redis for the database and API tests (only reachable inside this job).
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -29,6 +43,22 @@ jobs:
           cache: npm
       - name: Install dependencies (exact versions from package-lock.json)
         run: npm ci
+      - name: Generate per-run test settings (random passwords, nothing stored in the repo)
+        run: |
+          app_pw=$(openssl rand -hex 16)
+          migrator_pw=$(openssl rand -hex 16)
+          {
+            echo "POSTGRES_SUPERUSER_PASSWORD=postgres"
+            echo "DATABASE_URL=postgresql://taxi_app:${app_pw}@127.0.0.1:5432/taxi_dev"
+            echo "MIGRATION_DATABASE_URL=postgresql://taxi_migrator:${migrator_pw}@127.0.0.1:5432/taxi_dev"
+            echo "REDIS_URL=redis://127.0.0.1:6379"
+            echo "JWT_ACCESS_SECRET=$(openssl rand -hex 32)"
+            echo "TOTP_ENCRYPTION_KEY=$(openssl rand -hex 32)"
+          } >> "$GITHUB_ENV"
+      - name: Create database roles and databases
+        run: npm run db:setup
+      - name: Migrations match the schema (no drift)
+        run: npx prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --exit-code
       - name: Formatting
         run: npm run format:check
       - name: Lint

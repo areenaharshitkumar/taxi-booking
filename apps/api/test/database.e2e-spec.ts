@@ -1,0 +1,172 @@
+import { DEFAULT_ROLE_PERMISSIONS, MODULES, PERMISSIONS, SYSTEM_ROLE_KEYS } from '@taxi/shared';
+import type { PrismaClient } from '../src/generated/prisma/client';
+import { createPrismaClient } from '../src/prisma/prisma.service';
+import { createTestApp, type TestContext } from './helpers/test-app';
+
+/**
+ * Database-level guarantees (not just application checks): the catalogue, the restricted rights of the
+ * app role (taxi_app), CHECK constraints and tenant-safe composite foreign keys.
+ */
+describe('database', () => {
+  let ctx: TestContext;
+  /** Connected as taxi_app, exactly like the running API. */
+  let appDb: PrismaClient;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    appDb = createPrismaClient(process.env.DATABASE_URL!);
+  });
+
+  afterAll(async () => {
+    await appDb.$disconnect();
+    await ctx.close();
+  });
+
+  it('the app connects as the restricted role, which is not a superuser and cannot bypass RLS', async () => {
+    const [role] = await appDb.$queryRaw<
+      { current_user: string; rolsuper: boolean; rolbypassrls: boolean }[]
+    >`
+      SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`;
+    expect(role).toEqual({ current_user: 'taxi_app', rolsuper: false, rolbypassrls: false });
+  });
+
+  it('modules and permissions in the database equal the shared catalogue in code', async () => {
+    const byKey = (a: string[], b: string[]) => (a[0]! < b[0]! ? -1 : 1);
+    const modules = await ctx.db.module.findMany();
+    expect(modules.map((m) => [m.key, m.description]).sort(byKey)).toEqual(
+      Object.entries(MODULES).sort(byKey),
+    );
+    const permissions = await ctx.db.permission.findMany();
+    expect(permissions.map((p) => [p.key, p.moduleKey, p.description]).sort(byKey)).toEqual(
+      Object.entries(PERMISSIONS)
+        .map(([key, value]) => [key, value.module, value.description])
+        .sort(byKey),
+    );
+  });
+
+  it('every tenant gets the six system roles with the default permission bundles', async () => {
+    const tenantId = ctx.seed.tenants.bareilly.id;
+    for (const key of SYSTEM_ROLE_KEYS) {
+      const role = await ctx.db.role.findUniqueOrThrow({
+        where: { tenantId_key: { tenantId, key } },
+        include: { permissions: true },
+      });
+      expect(role.isSystem).toBe(true);
+      expect(role.permissions.map((p) => p.permissionKey).sort()).toEqual(
+        [...DEFAULT_ROLE_PERMISSIONS[key]].sort(),
+      );
+    }
+  });
+
+  describe('rights of the app role', () => {
+    it('can write an audit entry but can never change or delete one (append-only)', async () => {
+      const entry = await appDb.auditLog.create({
+        data: { action: 'test.entry', actorType: 'SYSTEM' },
+      });
+      await expect(
+        appDb.auditLog.update({ where: { id: entry.id }, data: { action: 'changed' } }),
+      ).rejects.toThrow(/permission denied/i);
+      await expect(appDb.auditLog.delete({ where: { id: entry.id } })).rejects.toThrow(
+        /permission denied/i,
+      );
+      await expect(appDb.$executeRawUnsafe('TRUNCATE audit_logs')).rejects.toThrow(
+        /permission denied/i,
+      );
+    });
+
+    it('can read the permission catalogue but not change it', async () => {
+      await expect(appDb.permission.count()).resolves.toBeGreaterThan(0);
+      await expect(
+        appDb.permission.create({
+          data: { key: 'evil.grant', moduleKey: 'company', description: 'x' },
+        }),
+      ).rejects.toThrow(/permission denied/i);
+      await expect(appDb.module.deleteMany({})).rejects.toThrow(/permission denied/i);
+    });
+
+    it('cannot see the migration history or change table structure', async () => {
+      await expect(appDb.$queryRawUnsafe('SELECT * FROM _prisma_migrations')).rejects.toThrow(
+        /permission denied/i,
+      );
+      await expect(
+        appDb.$executeRawUnsafe('ALTER TABLE users ADD COLUMN hacked text'),
+      ).rejects.toThrow(/must be owner|permission denied/i);
+      await expect(appDb.$executeRawUnsafe('CREATE TABLE evil (id int)')).rejects.toThrow(
+        /permission denied/i,
+      );
+    });
+  });
+
+  describe('constraints', () => {
+    it('a user can never be given a role of another tenant (composite foreign key)', async () => {
+      const bareillyUser = ctx.seed.tenants.bareilly.users.booking_staff;
+      const demo2Owner = await ctx.db.role.findUniqueOrThrow({
+        where: { tenantId_key: { tenantId: ctx.seed.tenants.demo2.id, key: 'owner' } },
+      });
+      await expect(
+        appDb.userRole.create({
+          data: {
+            tenantId: ctx.seed.tenants.bareilly.id,
+            userId: bareillyUser,
+            roleId: demo2Owner.id,
+          },
+        }),
+      ).rejects.toThrow(/foreign key/i);
+    });
+
+    it('emails must be stored lowercase and an ACTIVE user must have a password', async () => {
+      const tenantId = ctx.seed.tenants.bareilly.id;
+      await expect(
+        appDb.user.create({
+          data: {
+            tenantId,
+            email: 'Upper@Case.test',
+            name: 'X',
+            passwordHash: 'h',
+            status: 'ACTIVE',
+          },
+        }),
+      ).rejects.toThrow(/users_email_lowercase/);
+      await expect(
+        appDb.user.create({
+          data: { tenantId, email: 'nopass@case.test', name: 'X', status: 'ACTIVE' },
+        }),
+      ).rejects.toThrow(/users_active_has_password/);
+    });
+
+    it('the same email can exist once per tenant, and again in another tenant', async () => {
+      const email = 'same.person@example.test';
+      const data = { email, name: 'Same Person', status: 'INVITED' as const };
+      await appDb.user.create({ data: { ...data, tenantId: ctx.seed.tenants.bareilly.id } });
+      await expect(
+        appDb.user.create({ data: { ...data, tenantId: ctx.seed.tenants.bareilly.id } }),
+      ).rejects.toThrow(/unique/i);
+      await expect(
+        appDb.user.create({ data: { ...data, tenantId: ctx.seed.tenants.demo2.id } }),
+      ).resolves.toBeDefined();
+    });
+
+    it('a session belongs to exactly one subject', async () => {
+      await expect(
+        appDb.authSession.create({
+          data: {
+            tenantId: ctx.seed.tenants.bareilly.id,
+            userId: ctx.seed.tenants.bareilly.users.owner,
+            platformAdminId: ctx.seed.superAdminId,
+          },
+        }),
+      ).rejects.toThrow(/auth_sessions_one_subject/);
+    });
+
+    it('tenant slugs follow the subdomain rules', async () => {
+      await expect(
+        appDb.tenant.create({ data: { slug: 'Bad_Slug', displayName: 'X' } }),
+      ).rejects.toThrow(/tenants_slug_format/);
+      await expect(
+        appDb.tenant.create({
+          data: { slug: 'suspended-co', displayName: 'X', status: 'SUSPENDED' },
+        }),
+      ).rejects.toThrow(/tenants_suspension_reason/);
+    });
+  });
+});

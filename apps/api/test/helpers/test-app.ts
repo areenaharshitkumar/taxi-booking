@@ -1,0 +1,199 @@
+import type { INestApplication, Type } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import argon2 from 'argon2';
+import request from 'supertest';
+import type { App } from 'supertest/types';
+import TestAgent from 'supertest/lib/agent';
+import { AppModule } from '../../src/app.module';
+import { ARGON2_TEST } from '../../src/auth/password/password.service';
+import { configureApp } from '../../src/bootstrap';
+import { type AppConfig, loadConfig } from '../../src/config/env';
+import type { PrismaClient } from '../../src/generated/prisma/client';
+import { MAIL_SENDER, type MailMessage, type MailSender } from '../../src/mail/mail.service';
+import { createPrismaClient } from '../../src/prisma/prisma.service';
+import { RedisService } from '../../src/redis/redis.module';
+import {
+  DEMO_PASSWORD,
+  type DemoTenantSlug,
+  demoEmail,
+  type SeededData,
+  seedDemoData,
+} from '../../src/seed/demo-data';
+
+/** TEST-ONLY mail sender: keeps emails in memory instead of sending them. */
+export class MemoryMailSender implements MailSender {
+  readonly sent: MailMessage[] = [];
+
+  send(message: MailMessage): Promise<void> {
+    this.sent.push(message);
+    return Promise.resolve();
+  }
+
+  to(address: string): MailMessage[] {
+    return this.sent.filter((m) => m.to === address);
+  }
+
+  /** The token from the "#token=..." link in the newest email to this address. */
+  tokenFor(address: string): string {
+    const message = this.to(address).at(-1);
+    const token = message?.text.match(/#token=([A-Za-z0-9_-]+)/)?.[1];
+    if (!token) throw new Error(`no email with a token was sent to ${address}`);
+    return token;
+  }
+
+  clear(): void {
+    this.sent.length = 0;
+  }
+}
+
+export interface TestContext {
+  app: INestApplication<App>;
+  config: AppConfig;
+  mail: MemoryMailSender;
+  /** Owner-level connection (taxi_migrator) for preparing and inspecting data. The API itself uses taxi_app. */
+  db: PrismaClient;
+  redis: RedisService;
+  seed: SeededData;
+  close(): Promise<void>;
+}
+
+const KEEP_TABLES = new Set(['_prisma_migrations', 'modules', 'permissions']);
+
+/** Starts the real app (same HTTP setup as production) on the test database, with fresh demo data. */
+export async function createTestApp(options: { controllers?: Type[] } = {}): Promise<TestContext> {
+  const config = loadConfig(process.env);
+  const mail = new MemoryMailSender();
+  const moduleRef = await Test.createTestingModule({
+    imports: [AppModule.register(config)],
+    controllers: options.controllers ?? [],
+  })
+    .overrideProvider(MAIL_SENDER)
+    .useValue(mail)
+    .compile();
+  const app = moduleRef.createNestApplication<INestApplication<App>>({ logger: ['error'] });
+  configureApp(app, config);
+  await app.init();
+
+  const db = createPrismaClient(process.env.MIGRATION_DATABASE_URL!);
+  const redis = app.get(RedisService);
+  const context: TestContext = {
+    app,
+    config,
+    mail,
+    db,
+    redis,
+    seed: undefined as unknown as SeededData,
+    close: async () => {
+      await app.close();
+      await db.$disconnect();
+    },
+  };
+  context.seed = await resetData(context);
+  return context;
+}
+
+/** Empties every data table and the test Redis database, then inserts the demo data again. */
+export async function resetData(
+  context: Pick<TestContext, 'db' | 'redis' | 'mail'>,
+): Promise<SeededData> {
+  const { db, redis, mail } = context;
+  const tables = await db.$queryRaw<{ tablename: string }[]>`
+    SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
+  const toTruncate = tables.map((t) => t.tablename).filter((name) => !KEEP_TABLES.has(name));
+  if (toTruncate.length > 0) {
+    await db.$executeRawUnsafe(
+      `TRUNCATE TABLE ${toTruncate.map((t) => `"${t}"`).join(', ')} CASCADE`,
+    );
+  }
+  // Safety net: only ever flush the test Redis database.
+  if (!process.env.REDIS_URL?.endsWith('/1'))
+    throw new Error('refusing to flush a non-test Redis database');
+  await redis.flushdb();
+  mail.clear();
+  const passwordHash = await argon2.hash(DEMO_PASSWORD, ARGON2_TEST);
+  return seedDemoData(db, passwordHash, 'localhost');
+}
+
+/** Clears the rate-limit counters (tests log in many times from the same address). */
+export async function clearRateLimits(redis: RedisService): Promise<void> {
+  const keys = await redis.keys('p:rl:*');
+  if (keys.length > 0) await redis.del(...keys);
+}
+
+/**
+ * A simulated browser: keeps cookies, sends the tenant Host header and the CSRF header like the website
+ * will. Host "bareilly.localhost" selects the tenant through tenant_domains.
+ */
+export class Browser {
+  readonly agent: TestAgent;
+  csrf = '';
+
+  constructor(
+    app: INestApplication<App>,
+    public host: string,
+  ) {
+    this.agent = request.agent(app.getHttpServer());
+  }
+
+  static async open(context: TestContext, host: string): Promise<Browser> {
+    const browser = new Browser(context.app, host);
+    const response = await browser.get('/api/v1/auth/csrf').expect(200);
+    browser.csrf = (response.body as { data: { csrfToken: string } }).data.csrfToken;
+    return browser;
+  }
+
+  get(path: string) {
+    return this.agent.get(path).set('Host', this.host);
+  }
+
+  post(path: string, body?: object) {
+    return this.agent
+      .post(path)
+      .set('Host', this.host)
+      .set('X-CSRF-Token', this.csrf)
+      .send(body ?? {});
+  }
+
+  delete(path: string) {
+    return this.agent.delete(path).set('Host', this.host).set('X-CSRF-Token', this.csrf);
+  }
+
+  /** The current value of one cookie in this browser, as it would be sent to `path`. */
+  cookie(name: string, path = '/api/v1/auth/x'): string | undefined {
+    const jar = (
+      this.agent as unknown as {
+        jar: { getCookie(n: string, a: object): { value: string } | undefined };
+      }
+    ).jar;
+    return jar.getCookie(name, { domain: '127.0.0.1', path, secure: false, script: false })?.value;
+  }
+}
+
+export const tenantHost = (slug: DemoTenantSlug): string => `${slug}.localhost`;
+
+/** Opens a browser on the tenant's site and logs in as one of the demo users. */
+export async function loginAs(
+  context: TestContext,
+  slug: DemoTenantSlug,
+  local: string,
+  password = DEMO_PASSWORD,
+): Promise<Browser> {
+  await clearRateLimits(context.redis);
+  const browser = await Browser.open(context, tenantHost(slug));
+  await browser.post('/api/v1/auth/login', { email: demoEmail(slug, local), password }).expect(200);
+  return browser;
+}
+
+/** Parses Set-Cookie headers into { name: { value, attributes } } for assertions. */
+export function parseSetCookie(
+  header: string[] | string | undefined,
+): Record<string, { value: string; attrs: string[] }> {
+  const list = Array.isArray(header) ? header : header ? [header] : [];
+  const result: Record<string, { value: string; attrs: string[] }> = {};
+  for (const line of list) {
+    const [pair, ...attrs] = line.split(';').map((part) => part.trim());
+    const [name, ...rest] = pair!.split('=');
+    result[name!] = { value: rest.join('='), attrs: attrs.map((a) => a.toLowerCase()) };
+  }
+  return result;
+}
