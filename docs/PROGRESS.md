@@ -4,7 +4,7 @@
 | Phase | Name | Status | Approved by owner |
 |---|---|---|---|
 | 1 | Requirements & Architecture (docs only) | ✅ DONE (9 documents + 10 ADRs) | ✅ "PHASE 1 APPROVED" — 2026-12-12 |
-| 2 | Repository & Dev Setup | ✅ BUILT, waiting for owner check (GitHub push pending) | ⏳ pending |
+| 2 | Repository & Dev Setup | ✅ DONE (GitHub push pending) | ✅ "PHASE 2 APPROVED" — 2026-12-12 |
 | 3 | Database & Authentication | NOT STARTED | — |
 | 4 | Multi-Tenant Foundation | NOT STARTED | — |
 | 5 | Super Admin | NOT STARTED | — |
@@ -41,8 +41,10 @@ Owner decisions this session:
 - Plan B (no admin, zip installs) for all services.
 - Postgres superuser password: randomly generated, stored only in the local `.env`.
 
+Later the same day: `suppressHydrationWarning` added on `<html>` in the root layout (browser extensions such as Scribe add attributes there). Owner then wrote **"PHASE 2 APPROVED"** (2026-12-12).
+
 ## Next step
-1. **Owner checks Phase 2** (see checklist in the chat summary) and writes `PHASE 2 APPROVED`.
+1. ~~Owner checks Phase 2~~ ✅ approved.
 2. **GitHub:** owner creates an empty **private** repository; then Claude helps push `main` (asks before the first push) and confirms CI passes on GitHub.
 3. Then **Phase 3 (Database & Authentication)** starts with a plan: Prisma, the two DB roles (`taxi_migrator`, `taxi_app`), first migrations, auth.
 
