@@ -1,0 +1,12 @@
+# Normalize line endings: LF in the repository and working tree (Windows editors handle LF fine).
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.exe binary
+*.zip binary

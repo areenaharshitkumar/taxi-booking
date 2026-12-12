@@ -15,21 +15,24 @@ Ye kit aapko Claude Code ke saath poora project **step-by-step** banane ke liye 
 1. **VS Code** (code editor) — code.visualstudio.com
 2. **Node.js (LTS version)** — nodejs.org
 3. **Git** — git-scm.com
-4. **Docker Desktop** (database chalane ke liye) — docker.com
+4. **Database aur baaki local services — Docker NAHI chahiye.** Is laptop par Docker nahi chalta (hardware virtualization band hai). Isliye ye teeno Windows par seedha (native) chalte hain:
+   - **PostgreSQL** (database)
+   - **Memurai Developer / Redis** (background jobs ki queue)
+   - **Mailpit** (nakli email inbox, testing ke liye)
+
+   Exact steps (admin ke saath aur bina admin ke, dono): `docs/LOCAL_SETUP_WINDOWS.md`. Claude har install se pehle poochega.
 5. **GitHub account** banao — github.com (code backup ke liye)
 6. **Claude Code** — install ka latest tareeka yahan dekho: https://docs.claude.com/en/docs/claude-code/overview
    (Windows par docs mein bataya hua recommended tareeka follow karo.) Claude Code ke liye aapka Claude paid plan ya API account chahiye hoga.
 
 Atak jao to Claude.ai chat mein poochho: "Mujhe <tool> install karna hai, Windows/Mac par step by step batao."
 
-## Step 2 — Project folder banao
-1. Is kit ka poora folder apne computer par rakho, naam: `taxi-saas`
-2. VS Code mein is folder ko kholo (File → Open Folder).
-3. VS Code ka terminal kholo (Terminal → New Terminal) aur likho:
-```
-git init
-```
-4. Terminal mein `claude` likho aur Enter dabao. Claude Code shuru ho jayega.
+## Step 2 — Project folder kholo
+Git repository pehle se bani hui hai: **`taxi-saas-kit` folder hi repository ka root hai** (`git init` dobara mat chalao).
+1. VS Code mein `taxi-saas-kit` folder kholo (File → Open Folder). Parent folder nahi — `taxi-saas-kit` hi.
+2. VS Code ka terminal kholo (Terminal → New Terminal).
+3. Terminal mein `claude` likho aur Enter dabao. Claude Code isi folder se shuru hoga aur `CLAUDE.md` apne aap padhega.
+4. App chalane ke steps: `README.md` (Phase 2 ke baad).
 
 ## Step 3 — Phase 1 shuru karo
 1. `docs/BUSINESS_QUESTIONS.md` pehle ek baar padh lo (jahan pata nahi, koi baat nahi).
