@@ -1,0 +1,39 @@
+# Dependabot opens pull requests when dependencies have updates or security fixes.
+# Nothing is merged automatically: each PR must pass CI and be reviewed.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      nestjs:
+        patterns: ['@nestjs/*']
+      next-react:
+        patterns:
+          ['next', 'eslint-config-next', 'react', 'react-dom', '@types/react', '@types/react-dom']
+      lint-format:
+        patterns:
+          [
+            'eslint',
+            '@eslint/*',
+            'typescript-eslint',
+            'eslint-config-prettier',
+            'prettier',
+            'globals',
+          ]
+      test-tools:
+        patterns: ['jest', 'ts-jest', '@types/jest', 'supertest', '@types/supertest']
+    ignore:
+      # ESLint 10 waits until the Next.js lint plugins support it (see ADR-0011).
+      - dependency-name: eslint
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@eslint/js'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
