@@ -55,6 +55,7 @@ Dependabot opened 2 PRs right away: `typescript` 7.0.2 (CI fails: TS 7 not suppo
 - `docs/BUSINESS_QUESTIONS.md`: audit-log retention pending CA.
 
 ## Notes / known items
+- **Git identity (owner rule, 2026-12-12):** new commits use the repo-local identity `Harshit Kumar <37984363+areenaharshitkumar@users.noreply.github.com>` (GitHub noreply; set with `git config --local`, global config untouched). Commits pushed up to `7af55ef` carry `areenaharshitkumar@gmail.com` and must **not** be rewritten. **If the repo is ever to be made public, first present a plan to rewrite that history email to the noreply address, and wait for the owner's OK.**
 - `npm audit` shows moderate issues only in **development tools** (Jest's `glob`/`minimatch`); production dependencies: 0 vulnerabilities.
 - ESLint stays on 9.x until the Next.js lint plugins support ESLint 10 (Dependabot holds that major back).
 - Nest CLI prints an engine warning on Node 24.14 (wants 24.15+). Harmless; update Node to the latest 24.x when convenient (Node installer needs admin; otherwise ignore).
