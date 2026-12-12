@@ -1,0 +1,87 @@
+# BUSINESS QUESTIONS & OWNER ANSWERS
+Status: ✅ answered | 🟡 answered but needs follow-up | ⏸ on hold (decided later)
+(Claude: treat these answers as owner decisions. Do not re-ask answered questions; only the follow-ups marked 🟡.)
+
+## A. Business model
+1. Platform name / domain — ✅ (Phase 1, 2026-12-12) Keep working name "TaxiPlatform" for now (configurable via env/config, never hardcoded in UI strings). Owner will pick a final name later from the ideas list at the end of this file (or their own).
+2. First customer (Bareilly) — ✅ Belongs to someone else (a client). Company name not known yet. → Treat as Tenant #1 with placeholder data.
+3. Subscription plans — ✅ Plans must be flexible: Super Admin can create any plan, and customise per tenant based on the service/modules the customer needs (module-based plans; limits like vehicles/staff configurable). Monthly + yearly billing.
+4. Free trial — ✅ 1 month (30 days), configurable per plan/tenant.
+5. Subscription payment collection — ⏸ On hold. Manual recording for now (Super Admin marks subscription paid). Razorpay later.
+   - ✅ (2026-12-12) Before expiry, reminder emails go to the Super Admin and the tenant owner.
+   - ✅ A configurable grace period follows expiry; the tenant keeps working during grace.
+   - ✅ No automatic suspension — only the Super Admin suspends.
+
+## B2. Quote & booking settings (decided 2026-12-12)
+- ✅ Quote validity: tenant setting, default 48 h.
+- ✅ Website booking minimum lead time: tenant setting, default 2 h.
+- ✅ Rounding: tenant setting, default nearest ₹1.
+  - The rounding rule is recorded in the fare snapshot.
+  - Itemised lines (incl. tax and round-off) must always add up exactly to the final total.
+
+## B. Taxi service rules
+6. Trip coverage — ✅ Anywhere in North India (outstation + local/airport/railway transfers allowed).
+   ✅ Follow-up resolved: see "Distance strategy" below (route table + manual + quote on request).
+7. Minimum km per day — ✅ "Not matter" → make it configurable per tenant/vehicle category; default: disabled (0) unless tenant sets it.
+8. Vehicle categories — ✅ Multiple types, tenant-defined (Sedan, SUV, Innova, Tempo Traveller etc. as seed examples).
+9. Toll, parking, state tax — ✅ Shown as separate items on top of base fare ("fare + toll + parking + other"). Marked as estimated vs actual.
+10. Night charges — ✅ Default 10 PM–6 AM; configurable per tenant; amount set during tenant setup.
+11. Driver allowance — ✅ Default value set on tenant setup; configurable per tenant; per day.
+11a. ✅ (2026-12-12) Trip days are counted as **calendar days** (pickup date to return date, inclusive). Used for driver allowance and min km/day.
+11b. ✅ (2026-12-12) Night charge applies **once per night** in which any driving happens inside the night window.
+11c. ✅ (2026-12-12) One-way trip blocks the vehicle and driver for outbound + **empty return time + 1 h buffer** (buffer configurable per tenant).
+11d. ✅ (2026-12-12) Local trips are priced by **packages** (e.g. 8 h / 80 km), defined per category by the tenant. Extra km and hours beyond the package are charged separately.
+12. Cancellation policy — ✅ (Phase 1, 2026-12-12) Default "Balanced" policy, configurable per tenant:
+    - Before any advance is paid: customer may cancel free of charge.
+    - After advance is paid, customer cancels: advance is NOT refunded.
+    - Tenant (taxi company) cancels: full advance is refunded.
+    - Owner/Manager may override and grant a refund, with a mandatory written reason; recorded in audit log.
+    - Needs legal/CA review before live use.
+13. Advance — ✅ 20% of estimated fare (configurable per tenant). Pay-later: configurable per tenant (default off).
+    - ✅ (2026-12-12) UPI/bank advances must be verified by staff in the bank/UPI app before the booking is confirmed — a screenshot alone is never enough.
+
+## C. GST / Tax / Legal
+14. GST — ✅ Platform owner has no GST registration now. Tenants may or may not be GST registered → GST fully configurable per tenant (rate, on/off, GSTIN, SAC); no rate hardcoded. Platform's own subscription invoices: GST off by default until owner registers. CA review before live.
+15. Invoice format — ✅ Claude decides a suitable standard format: company name/address, GSTIN (optional), invoice no., date, customer, itemised fare, taxes if enabled, paid/balance, terms. (SAC code field optional.)
+16. Privacy policy / Terms — ✅ Not available now. Claude to provide EDITABLE TEMPLATE pages (per tenant) clearly marked "template — get lawyer review before going live". Not a blocker for development.
+
+## D. Users & operations
+17. Booking channels — ✅ Both: customer website and staff-entered phone bookings.
+18. Driver view — ✅ All information required for the trip (pickup/drop/stops, time, customer name & contact, passengers, vehicle, fare/collect-amount if applicable, notes). Contact visibility rules configurable per tenant.
+19. Customer login — ✅ Email + password AND guest booking. Mobile + email collected at booking. Mobile OTP on hold (⏸).
+20. Language — ✅ English first. Build with i18n structure so Hindi can be added later (no hardcoded strings).
+21. SMS/WhatsApp — ✅ (confirmed in CLAUDE.md owner decisions) Owner prefers free options. Reality: reliable bulk SMS in India is not free (DLT rules). Free option available now: "Share/Open on WhatsApp" click-to-chat links (wa.me) so staff can send booking details manually — no API cost. Automated SMS/WhatsApp = "Coming soon". Email = real now.
+
+## D2. Security decisions (2026-12-12)
+- ✅ Super Admin 2-step verification (TOTP authenticator app) is mandatory in the MVP.
+  - It comes with single-use recovery codes, so access can be regained if the phone is lost.
+- ✅ Logo/hero uploads: PNG/JPG/WebP only, max 2 MB, no SVG.
+- ✅ Production backups: daily, kept 30 days.
+- ⏳ Audit-log retention: 3 years proposed — owner to confirm with CA.
+
+## E. Technical accounts
+22. Google Maps — ⏸ Later (shown as "Coming soon").
+23. Razorpay — ⏸ Later ("Coming soon").
+24. SMS provider — ⏸ Later; email used for now.
+25. DigitalOcean — ⏸ Only when going live; local dev/testing for now.
+26. GitHub — ✅ Owner has an account.
+
+## F. Launch
+27. Timeline/budget — ✅ (Phase 1, 2026-12-12) Owner chose the "Lean MVP" (details in docs/01-PRD.md §7 and ADR-0010). Honest estimate: ~5–7 weeks, depending on owner review speed. Multi-tenant security (Phases 2–4) is not cut. Budget not given (no paid services until owner approves).
+28. Expected tenants — ✅ 2–3 tenants in next 6–12 months (design for thousands, but no over-engineering of infra now).
+
+## Distance strategy — ✅ decided (Phase 1, 2026-12-12)
+Owner chose "Route table + manual":
+- (a) Each tenant maintains a route table of common city-to-city routes (distance km + typical duration). Website shows an instant fare when the route exists.
+- (b) Staff enter distance manually when quoting phone bookings.
+- (c) Route not in the table → customer sees "Quote on request"; staff confirm km and send the quote.
+- (d) Free/open-source routing: self-hosted OSRM on OpenStreetMap data (ODbL licence, attribution required, needs server RAM) to be evaluated in Phase 14. Public demo servers are not for production use. No external accounts now.
+- Google Maps remains a future provider behind `DistanceProvider` (Coming soon).
+See ADR-0008.
+
+## Platform name ideas (for owner to choose later)
+Working name stays "TaxiPlatform". Ideas below are original suggestions only — owner must check trademark (ipindia.gov.in) and domain availability before choosing:
+SawariDesk · FleetSetu · RahiCloud · GaadiGrid · SafarSetu · CabKhata · PahiyaHQ · ManzilOS · Raahdari
+
+## DESIGN & ORIGINALITY (owner requirement)
+Everything must be original. Do not copy any other website's design, text, images, icons or code. Taking inspiration from general UX patterns is OK. UI must be attractive, unique and modern. See docs/DESIGN_PRINCIPLES.md.
