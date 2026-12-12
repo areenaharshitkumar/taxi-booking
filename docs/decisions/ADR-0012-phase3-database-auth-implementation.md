@@ -1,6 +1,6 @@
 # ADR-0012: Phase 3 implementation choices (database & authentication)
 
-- **Status:** Proposed (Phase 3, 2026-12-12), awaiting "PHASE 3 APPROVED"
+- **Status:** Accepted ("PHASE 3 APPROVED", 2026-12-12)
 - **Date:** 2026-12-12
 - **Builds on:** ADR-0002 (RLS), ADR-0003 (tenant resolution), ADR-0006 (auth & sessions), ADR-0011 (tooling)
 

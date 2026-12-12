@@ -5,7 +5,7 @@
 |---|---|---|---|
 | 1 | Requirements & Architecture (docs only) | ✅ DONE (9 documents + 10 ADRs) | ✅ "PHASE 1 APPROVED" — 2026-12-12 |
 | 2 | Repository & Dev Setup | ✅ DONE (GitHub push pending) | ✅ "PHASE 2 APPROVED" — 2026-12-12 |
-| 3 | Database & Authentication | ✅ BUILT, awaiting owner test | ⏳ waiting for "PHASE 3 APPROVED" |
+| 3 | Database & Authentication | ✅ DONE (428 tests) | ✅ "PHASE 3 APPROVED" — 2026-12-12 |
 | 4 | Multi-Tenant Foundation | NOT STARTED | — |
 | 5 | Super Admin | NOT STARTED | — |
 | 6 | Taxi Owner Dashboard | NOT STARTED | — |
@@ -54,12 +54,13 @@ Owner decisions this session:
 - Phase 3 scope = full roadmap scope (incl. CSRF, lockout, email verification, Super Admin TOTP).
 - Q-P3-1/2/3 defaults approved. Added rule: Indian mobile = 10 digits starting 6, 7, 8 or 9, otherwise rejected
   (also with +91). Built and tested (`mobileField`, BUSINESS_QUESTIONS D3).
+- Owner wrote **"PHASE 3 APPROVED"** (2026-12-12).
 - OK to install the npm packages and to create the local databases/roles.
 
 ## Next step
 1. Owner pushes to GitHub (`git push origin main`; the push from Claude was blocked by a permission check), checks CI,
    and tests Phase 3 (`LOCAL_SETUP_WINDOWS.md` §8).
-2. After **"PHASE 3 APPROVED"**: Phase 4 (Multi-Tenant Foundation): RLS policies, Prisma tenant context, strict host
+2. **Phase 4** (starts with a plan, waiting for the owner's OK) (Multi-Tenant Foundation): RLS policies, Prisma tenant context, strict host
    resolution with `*.localhost`, tenant settings/feature flags, isolation test matrix T1–T20.
 
 ## Open questions
