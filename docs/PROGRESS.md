@@ -43,10 +43,13 @@ Owner decisions this session:
 
 Later the same day: `suppressHydrationWarning` added on `<html>` in the root layout (browser extensions such as Scribe add attributes there). Owner then wrote **"PHASE 2 APPROVED"** (2026-12-12).
 
+**GitHub (2026-12-12):** private repo `https://github.com/areenaharshitkumar/taxi-booking` (remote `origin`). Before the first push, with the owner's OK: repo-local git identity set to `Harshit Kumar <areenaharshitkumar@gmail.com>` (global config untouched); the 8 unpushed commits had their author/committer rewritten from the office email (backup branch `backup/before-email-rewrite` kept locally; trees and dates verified identical). Pre-push checks: no `.env`, no real local password, no key/token pattern anywhere in history. `main` pushed; **first CI run on `main`: all 3 jobs passed** (checks, dependency audit, gitleaks).
+
+Dependabot opened 2 PRs right away: `typescript` 7.0.2 (CI fails: TS 7 not supported by the toolchain yet, see ADR-0011) and `@types/node` 26 (we target Node 24). Proposal pending owner decision: close both and add Dependabot ignore rules for these two majors.
+
 ## Next step
-1. ~~Owner checks Phase 2~~ ✅ approved.
-2. **GitHub:** owner creates an empty **private** repository; then Claude helps push `main` (asks before the first push) and confirms CI passes on GitHub.
-3. Then **Phase 3 (Database & Authentication)** starts with a plan: Prisma, the two DB roles (`taxi_migrator`, `taxi_app`), first migrations, auth.
+1. Owner decides on the 2 Dependabot PRs and on deleting the local backup branch.
+2. **Phase 3 (Database & Authentication)** starts with a plan in a new session: Prisma, the two DB roles (`taxi_migrator`, `taxi_app`), first migrations, auth.
 
 ## Open questions
 - `docs/09-RISKS-ASSUMPTIONS.md` §3 (Q1–Q12). None blocks Phase 3.
