@@ -32,6 +32,12 @@ updates:
         update-types: ['version-update:semver-major']
       - dependency-name: '@eslint/js'
         update-types: ['version-update:semver-major']
+      # TypeScript 7 waits until typescript-eslint, ts-jest and Next.js lint support it (see ADR-0011).
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+      # Node types must match the Node.js version we run (24 LTS, see .nvmrc).
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /
