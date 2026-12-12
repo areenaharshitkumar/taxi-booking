@@ -114,10 +114,11 @@ npm run doctor -- postgres
    https://www.enterprisedb.com/download-postgresql-binaries (about 370 MB).
 2. Extract it into the services folder, so that this file exists:
    `C:\Users\<you>\dev\taxi-dev\pgsql\bin\pg_ctl.exe`
-3. Create the database folder (one time only). It asks you to choose the `postgres` superuser password twice:
+3. Create the database folder (one time only). The `postgres` superuser gets the random password
+   from `POSTGRES_SUPERUSER_PASSWORD` in your `.env` (you never need to type it):
    ```powershell
-   $dev = "$env:USERPROFILE\dev\taxi-dev"
-   & "$dev\pgsql\bin\initdb.exe" -D "$dev\pgdata" -U postgres -A scram-sha-256 -E UTF8 --no-locale --pwprompt
+   npm run setup:env                      # adds POSTGRES_SUPERUSER_PASSWORD to an older .env, if missing
+   npm run services:init -- postgres
    ```
 4. Start it (localhost only is enforced by the script):
    ```powershell

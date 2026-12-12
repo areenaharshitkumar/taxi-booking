@@ -7,8 +7,11 @@
 //   npm run services:stop             stop it again
 //   npm run services:status           show what is running
 //   npm run services:start -- redis   only one service: postgres | redis | mailpit
+//   npm run services:init -- postgres one-time: create the PostgreSQL database folder
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import {
+  closeSync,
   existsSync,
   mkdirSync,
   openSync,
@@ -75,10 +78,10 @@ function findExe(folder, exeName) {
   return null;
 }
 
-function startDetached(name, exe, args) {
+function startDetached(name, exe, args, logName = name) {
   mkdirSync(logsDir, { recursive: true });
   mkdirSync(runDir, { recursive: true });
-  const log = openSync(path.join(logsDir, `${name}.log`), 'a');
+  const log = openSync(path.join(logsDir, `${logName}.log`), 'a');
   const child = spawn(exe, args, {
     detached: true,
     windowsHide: true,
@@ -112,14 +115,61 @@ const services = {
     installed: () =>
       findExe(path.join(servicesDir, 'pgsql', 'bin'), 'pg_ctl.exe') ??
       findExe(path.join(servicesDir, 'pgsql', 'bin'), 'pg_ctl'),
+    /** One-time: creates the database folder with the superuser password from .env. */
+    init(pgCtl) {
+      const dataDir = path.join(servicesDir, 'pgdata');
+      if (existsSync(dataDir)) return 'already initialised (database folder exists)';
+      const password = process.env.POSTGRES_SUPERUSER_PASSWORD ?? '';
+      if (!password || password === 'CHANGE_ME') {
+        throw new Error(
+          'set POSTGRES_SUPERUSER_PASSWORD in .env first (npm run setup:env does this).',
+        );
+      }
+      // initdb reads the password from a file; it is written privately and deleted right after.
+      const pwFile = path.join(os.tmpdir(), `taxi-pg-${randomBytes(8).toString('hex')}.txt`);
+      writeFileSync(pwFile, password, { mode: 0o600, flag: 'wx' });
+      try {
+        const initdb = path.join(
+          path.dirname(pgCtl),
+          path.basename(pgCtl).replace('pg_ctl', 'initdb'),
+        );
+        const result = spawnSync(
+          initdb,
+          [
+            '-D',
+            dataDir,
+            '-U',
+            'postgres',
+            '-A',
+            'scram-sha-256',
+            '-E',
+            'UTF8',
+            '--no-locale',
+            `--pwfile=${pwFile}`,
+          ],
+          { encoding: 'utf8', windowsHide: true },
+        );
+        if (result.status !== 0) {
+          rmSync(dataDir, { recursive: true, force: true }); // do not leave a half-created folder
+          throw new Error((result.stderr || result.stdout || 'initdb failed').trim());
+        }
+      } finally {
+        rmSync(pwFile, { force: true });
+      }
+      return `database folder created: ${dataDir} (superuser "postgres", password from .env)`;
+    },
     async start(pgCtl) {
       const dataDir = path.join(servicesDir, 'pgdata');
       if (!existsSync(dataDir)) {
         throw new Error(
-          `database folder not found: ${dataDir}. Run the "initdb" step in docs/LOCAL_SETUP_WINDOWS.md first.`,
+          `database folder not found: ${dataDir}. Run "npm run services:init -- postgres" first.`,
         );
       }
       mkdirSync(logsDir, { recursive: true });
+      // pg_ctl's output goes to a FILE, not a pipe: on Windows the started server inherits the
+      // handles, and a pipe would make this script wait forever.
+      const pgCtlLogPath = path.join(logsDir, 'pg_ctl.log');
+      const pgCtlLog = openSync(pgCtlLogPath, 'w');
       const result = spawnSync(
         pgCtl,
         [
@@ -132,10 +182,13 @@ const services = {
           '-w',
           'start',
         ],
-        { encoding: 'utf8', windowsHide: true },
+        { stdio: ['ignore', pgCtlLog, pgCtlLog], windowsHide: true },
       );
-      if (result.status !== 0)
-        throw new Error((result.stderr || result.stdout || 'pg_ctl failed').trim());
+      closeSync(pgCtlLog);
+      if (result.status !== 0) {
+        const detail = readFileSync(pgCtlLogPath, 'utf8').trim();
+        throw new Error(`${detail || 'pg_ctl failed'} (logs: ${logsDir})`);
+      }
     },
     stop(pgCtl) {
       const result = spawnSync(
@@ -160,27 +213,31 @@ const services = {
       if (!password || password === 'CHANGE_ME') {
         throw new Error('set a password in REDIS_URL in .env first (npm run setup:env does this).');
       }
+      const exeDir = path.dirname(exe);
       const dataDir = path.join(servicesDir, 'redis-data');
       mkdirSync(dataDir, { recursive: true });
+      mkdirSync(logsDir, { recursive: true });
+      // The Windows (msys2/cygwin) Redis build misreads "C:/..." paths, so every path is given
+      // relative to the Redis folder, which is the working directory of the process.
+      const rel = (target) => path.relative(exeDir, target).replaceAll('\\', '/');
       // Config is written to the services folder (outside the repository) on every start,
       // so the password always matches .env and never ends up in git.
-      const confPath = path.join(servicesDir, 'redis', 'redis.local.conf');
-      const toPosix = (p) => p.replaceAll('\\', '/');
       writeFileSync(
-        confPath,
+        path.join(exeDir, 'redis.local.conf'),
         [
           '# Generated by scripts/services.mjs - do not edit, it is rewritten on every start.',
           'bind 127.0.0.1',
           'protected-mode yes',
           `port ${this.port()}`,
           `requirepass "${password}"`,
-          `dir "${toPosix(dataDir)}"`,
+          `dir "${rel(dataDir)}"`,
+          `logfile "${rel(path.join(logsDir, 'redis.log'))}"`,
           'maxmemory-policy noeviction',
           'appendonly no',
           '',
         ].join('\n'),
       );
-      startDetached('redis', exe, [toPosix(confPath)]);
+      startDetached('redis', exe, ['redis.local.conf'], 'redis-console');
     },
     stop: () => stopByPidFile('redis'),
   },
@@ -207,8 +264,10 @@ const services = {
 
 const [action = 'status', ...names] = process.argv.slice(2);
 const unknown = names.filter((n) => !(n in services));
-if (!['start', 'stop', 'status'].includes(action) || unknown.length > 0) {
-  console.error('Usage: node scripts/services.mjs <start|stop|status> [postgres|redis|mailpit]');
+if (!['init', 'start', 'stop', 'status'].includes(action) || unknown.length > 0) {
+  console.error(
+    'Usage: node scripts/services.mjs <init|start|stop|status> [postgres|redis|mailpit]',
+  );
   process.exit(2);
 }
 const selected = names.length > 0 ? names : Object.keys(services);
@@ -222,7 +281,11 @@ for (const name of selected) {
   const running = await portOpen(port);
   const label = name.padEnd(9);
   try {
-    if (action === 'status') {
+    if (action === 'init') {
+      if (!service.init) console.log(`  -        ${label} nothing to initialise`);
+      else if (!exe) console.log(`  SKIP     ${label} not in services folder`);
+      else console.log(`  OK       ${label} ${service.init(exe)}`);
+    } else if (action === 'status') {
       const where = exe
         ? 'zip install'
         : 'not in services folder (installer version, or not installed)';

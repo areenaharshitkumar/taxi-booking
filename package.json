@@ -26,6 +26,7 @@
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test",
     "doctor": "node scripts/doctor.mjs",
     "setup:env": "node scripts/setup-env.mjs",
+    "services:init": "node scripts/services.mjs init",
     "services:start": "node scripts/services.mjs start",
     "services:stop": "node scripts/services.mjs stop",
     "services:status": "node scripts/services.mjs status"

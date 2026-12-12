@@ -8,6 +8,9 @@ const apps = [
 ];
 const reset = '\x1b[0m';
 const children = [];
+// Keep coloured output through the pipes; NO_COLOR would conflict with FORCE_COLOR.
+const { NO_COLOR: _ignored, ...inheritedEnv } = process.env;
+const childEnv = { ...inheritedEnv, FORCE_COLOR: '1' };
 let shuttingDown = false;
 
 function prefixLines(prefix, stream, target) {
@@ -40,9 +43,10 @@ function stopAll(exitCode) {
 }
 
 for (const app of apps) {
-  const child = spawn('npm', ['run', app.script], {
+  // One command string (not separate args) with shell: true, so npm.cmd is found on Windows.
+  const child = spawn(`npm run ${app.script}`, {
     shell: true,
-    env: { ...process.env, FORCE_COLOR: '1' },
+    env: childEnv,
   });
   const prefix = `${app.color}[${app.name}]${reset}`;
   prefixLines(prefix, child.stdout, process.stdout);

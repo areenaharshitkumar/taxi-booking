@@ -92,12 +92,15 @@ Architecture: MODULAR MONOLITH. No microservices without explicit approval.
 ## Definition of Done (per module)
 Code + DTO validation + permission checks + tenant isolation + tests (unit, integration, API, authorization, tenant isolation as relevant) + lint/typecheck/build passing + docs updated + PROGRESS.md updated + owner summary in simple Hinglish.
 
-## Planned repo layout (finalize in Phase 2)
+## Repo layout (set up in Phase 2, see ADR-0011; repository root = this folder, branch `main`)
 ```
-/apps/api        NestJS backend
-/apps/web        Next.js (customer site + dashboards)
-/packages/*      shared types/config (only if needed)
-/prisma          schema + migrations
-/docs            all documents, ADRs, PROGRESS.md
-/infra           docker, nginx, CI config
+/apps/api         NestJS backend (CommonJS TS app, Jest tests)
+/apps/web         Next.js (customer site + dashboards)
+/packages/shared  shared types/constants (built on npm install)
+/prisma           schema + migrations (Phase 3)
+/scripts          dev, doctor, services, setup-env helpers (plain Node, no deps)
+/docs             all documents, ADRs, PROGRESS.md, LOCAL_SETUP_WINDOWS.md
+/.github          CI workflow + Dependabot
+/infra            docker, nginx (Phase 14)
 ```
+Local services (Plan B, no admin) live in `C:\Users\<user>\dev\taxi-dev\`; start with `npm run services:start`, check with `npm run doctor`. Run `npm run check` before declaring anything done.

@@ -10,13 +10,6 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const examplePath = path.join(repoRoot, '.env.example');
 const envPath = path.join(repoRoot, '.env');
 
-if (existsSync(envPath)) {
-  console.log(
-    '.env already exists - left unchanged (delete it yourself first if you really want a new one).',
-  );
-  process.exit(0);
-}
-
 // Letters and digits only, so the password is safe inside a URL without escaping.
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 function randomPassword(length = 24) {
@@ -24,6 +17,33 @@ function randomPassword(length = 24) {
   let result = '';
   for (const byte of bytes) result += alphabet[byte % alphabet.length];
   return result;
+}
+
+/** Name of the variable set on a .env line, or undefined for comments / empty lines. */
+const variableName = (line) => /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line)?.[1];
+
+if (existsSync(envPath)) {
+  // Never overwrite: only ADD variables that are new in .env.example (e.g. after an update).
+  const current = readFileSync(envPath, 'utf8');
+  const existing = new Set(current.split(/\r?\n/).map(variableName).filter(Boolean));
+  const missing = readFileSync(examplePath, 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => {
+      const name = variableName(line);
+      return name && !existing.has(name);
+    });
+  if (missing.length === 0) {
+    console.log('.env already exists and is complete - left unchanged.');
+    process.exit(0);
+  }
+  const added = missing.map((line) => line.replace(/CHANGE_ME/g, () => randomPassword()));
+  const separator = current.endsWith('\n') ? '' : '\n';
+  writeFileSync(envPath, `${current}${separator}${added.join('\n')}\n`, 'utf8');
+  console.log(
+    `.env already existed: added ${added.length} new setting(s) from .env.example ` +
+      `(${added.map((l) => l.split('=')[0]).join(', ')}). Existing values unchanged.`,
+  );
+  process.exit(0);
 }
 
 let replaced = 0;
