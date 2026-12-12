@@ -47,8 +47,8 @@ Phase 1 documents did not fix. They are recorded here so later phases build on t
   if any route forgets it.
 - **Tenant match:** a token issued for tenant A used on tenant B answers **404** (and is logged), never 403.
 - **Lockout:** 5 wrong passwords (or wrong 2-step codes for Super Admins) → 15 minutes. Answers stay generic.
-- **Unverified customers may log in**; the profile shows `emailVerified: false`. What they may not do until verified
-  (e.g. see past guest bookings, FR-AUTH-03) is decided with the booking features (see BUSINESS_QUESTIONS).
+- **Unverified customers may log in and book**; the profile shows `emailVerified: false`. Verification is required only
+  to see past guest bookings (FR-AUTH-03; owner decision Q-P3-2).
 - **Password hashing:** argon2id, m=64 MiB, t=3, p=1 (tune to 250–500 ms on the production server in Phase 14).
   Tests use cheap settings. Policy: 8–128 characters, not in the offline common-password list (46k entries, NCSC via
   SecLists, MIT), must not contain the email name.
@@ -66,6 +66,8 @@ Phase 1 documents did not fix. They are recorded here so later phases build on t
   logged as errors, never hidden.
 - **Tenant resolution (interim):** host → `tenant_domains`, else `X-Tenant` slug. Phase 4 adds caching, strict host
   allow-listing and RLS.
+- **Mobile numbers:** stored in E.164. Indian mobiles must be 10 digits starting 6–9 (with or without `+91`);
+  foreign numbers need `+` and the country code (owner decision Q-P3-3). One shared zod rule (`mobileField`).
 - **Role templates** live in `packages/shared/src/permissions.ts` (`DEFAULT_ROLE_PERMISSIONS`) and are created per
   tenant by `ensureSystemRoles()`. The permission catalogue in the database is checked against this file by a test.
 

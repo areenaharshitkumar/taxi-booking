@@ -493,6 +493,26 @@ describe('Authentication API (tenant users)', () => {
       expect((sneaky.body as Body).error.code).toBe('VALIDATION_FAILED');
     });
 
+    it('rejects an Indian mobile that does not start with 6, 7, 8 or 9, and creates no account', async () => {
+      const browser = await Browser.open(ctx, tenantHost('bareilly'));
+      for (const mobile of ['51234 56789', '+91 51234 56789', '98765 4321']) {
+        const response = await browser
+          .post('/api/v1/auth/register', { ...newCustomer, mobile })
+          .expect(400);
+        const error = (response.body as Body).error as {
+          code: string;
+          details: { fields: { field: string; message: string }[] };
+        };
+        expect(error.code).toBe('VALIDATION_FAILED');
+        expect(error.details.fields[0]).toMatchObject({
+          field: 'mobile',
+          message: expect.stringMatching(/start with 6, 7, 8 or 9/) as string,
+        });
+        await clearRateLimits(ctx.redis);
+      }
+      expect(await ctx.db.user.count({ where: { email: newCustomer.email } })).toBe(0);
+    });
+
     it('limits registrations per email: the 4th within 15 minutes gets 429', async () => {
       const browser = await Browser.open(ctx, tenantHost('bareilly'));
       for (let i = 0; i < 3; i += 1)

@@ -59,20 +59,21 @@ Status: ✅ answered | 🟡 answered but needs follow-up | ⏸ on hold (decided 
 - ✅ Production backups: daily, kept 30 days.
 - ⏳ Audit-log retention: 3 years proposed — owner to confirm with CA.
 
-## D3. Open questions from Phase 3 (2026-12-12) — defaults are already built, owner to confirm
-- ⏳ **Q-P3-1 Default role permissions.** Proposed bundles are in `packages/shared/src/permissions.ts` (based on SRS §4.N).
-  Points where the SRS table was silent, so Claude chose the safer option:
+## D3. Phase 3 decisions — ✅ approved by owner (2026-12-12)
+- ✅ **Q-P3-1 Default role permissions:** approved as built (`packages/shared/src/permissions.ts`, based on SRS §4.N):
   - Manager can manage pricing and routes, but **GST settings and the cancellation policy are Owner-only**.
   - Manager can manage staff, but **only the Owner can change role permissions**.
   - Booking Staff and Manager can view/manage customers; Accountant can view customers; only the Owner can anonymise one.
   - Booking Staff can confirm/reject/cancel/assign bookings and correct trip actuals.
-  Default: keep as built. The Owner can adjust Manager / Staff / Accountant bundles later (Phase 6).
-- ⏳ **Q-P3-2 Unverified customer email.** A customer who registered but has not clicked the email link **can log in**
-  (shown as "email not verified"). Default: allow login and booking; require verification only to see past guest
-  bookings (FR-AUTH-03). Decide by Phase 9/10.
-- ⏳ **Q-P3-3 Mobile numbers.** A plain 10-digit number is taken as Indian (+91). Foreign numbers must start with `+`.
-  Default: keep.
-
+  - The Owner can adjust Manager / Staff / Accountant bundles later (Phase 6).
+- ✅ **Q-P3-2 Unverified customer email:** a customer who has not clicked the email link **can log in and book**
+  (shown as "email not verified"). Verification is required only to see past guest bookings (FR-AUTH-03).
+- ✅ **Q-P3-3 Mobile numbers** (owner rule added 2026-12-12):
+  - **Indian mobile = exactly 10 digits, first digit 6, 7, 8 or 9.** Anything else is rejected with a clear message.
+  - Accepted forms: `98765 43210`, `98765-43210`, `+91 98765 43210` (spaces/dashes ignored). Stored as `+919876543210`.
+  - `+91` followed by a number that breaks the rule (e.g. `+91 51234 56789`) is rejected too.
+  - Foreign numbers must start with `+` and the country code (e.g. `+44 7700 900123`).
+  - Code: `apps/api/src/common/zod.ts` (`mobileField`); tests: `zod.spec.ts`, `auth.e2e-spec.ts`.
 ## E. Technical accounts
 22. Google Maps — ⏸ Later (shown as "Coming soon").
 23. Razorpay — ⏸ Later ("Coming soon").

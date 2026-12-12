@@ -52,16 +52,17 @@ Verification (2026-12-12): `npm run check` → format ✅, lint ✅, typecheck �
 
 Owner decisions this session:
 - Phase 3 scope = full roadmap scope (incl. CSRF, lockout, email verification, Super Admin TOTP).
+- Q-P3-1/2/3 defaults approved. Added rule: Indian mobile = 10 digits starting 6, 7, 8 or 9, otherwise rejected
+  (also with +91). Built and tested (`mobileField`, BUSINESS_QUESTIONS D3).
 - OK to install the npm packages and to create the local databases/roles.
 
 ## Next step
-1. Owner tests Phase 3 (see the "what to test" list in the chat summary / `LOCAL_SETUP_WINDOWS.md` §8) and answers
-   Q-P3-1..3 in `docs/BUSINESS_QUESTIONS.md` (defaults are already built).
+1. Owner pushes to GitHub (`git push origin main`; the push from Claude was blocked by a permission check), checks CI,
+   and tests Phase 3 (`LOCAL_SETUP_WINDOWS.md` §8).
 2. After **"PHASE 3 APPROVED"**: Phase 4 (Multi-Tenant Foundation): RLS policies, Prisma tenant context, strict host
    resolution with `*.localhost`, tenant settings/feature flags, isolation test matrix T1–T20.
 
 ## Open questions
-- `docs/BUSINESS_QUESTIONS.md` D3: Q-P3-1 default role bundles, Q-P3-2 unverified customers, Q-P3-3 mobile format.
 - `docs/09-RISKS-ASSUMPTIONS.md` §3 (Q1–Q12). None blocks Phase 4.
 - Audit-log retention pending CA.
 ## Notes / known items

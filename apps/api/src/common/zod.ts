@@ -45,20 +45,38 @@ export const passwordField = z.string().min(1).max(128);
 
 export const personName = z.string().trim().min(1).max(100);
 
+/** Indian mobile: exactly 10 digits, the first one 6, 7, 8 or 9 (owner rule, BUSINESS_QUESTIONS Q-P3-3). */
+export const INDIAN_MOBILE = /^[6-9]\d{9}$/;
+const INDIAN_MOBILE_MESSAGE =
+  'Indian mobile numbers must have 10 digits and start with 6, 7, 8 or 9 (e.g. 98765 43210)';
+
 /**
- * Mobile numbers are stored in E.164 (05 §1). A plain 10-digit Indian mobile (starting 6–9) gets +91;
- * other numbers must already start with + and the country code.
+ * Mobile numbers are stored in E.164 (05 §1).
+ *   - Without "+": must be an Indian mobile (10 digits starting 6–9); stored as +91XXXXXXXXXX.
+ *   - "+91 ...": the 10 digits after +91 must follow the same Indian rule.
+ *   - Other countries: must start with "+" and the country code (E.164, 8–15 digits).
+ * Spaces, dashes and brackets are ignored.
  */
 export const mobileField = z
   .string()
   .trim()
   .transform((value) => value.replace(/[\s()-]/g, ''))
-  .transform((value) => (/^[6-9]\d{9}$/.test(value) ? `+91${value}` : value))
-  .pipe(
-    z
-      .string()
-      .regex(/^\+[1-9]\d{7,14}$/, 'must be a mobile number like 98765 43210 or +91 98765 43210'),
-  );
+  .superRefine((value, ctx) => {
+    if (value.startsWith('+91')) {
+      if (!INDIAN_MOBILE.test(value.slice(3)))
+        ctx.addIssue({ code: 'custom', message: INDIAN_MOBILE_MESSAGE });
+    } else if (value.startsWith('+')) {
+      if (!/^\+[1-9]\d{7,14}$/.test(value)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'must be a mobile number with country code, e.g. +44 7700 900123',
+        });
+      }
+    } else if (!INDIAN_MOBILE.test(value)) {
+      ctx.addIssue({ code: 'custom', message: INDIAN_MOBILE_MESSAGE });
+    }
+  })
+  .transform((value) => (value.startsWith('+') ? value : `+91${value}`));
 
 /** Opaque tokens from email links: URL-safe base64, 43 characters for 32 bytes. */
 export const tokenField = z
