@@ -109,6 +109,25 @@ Defaults accepted with "PHASE 4 APPROVED" (2026-12-13); either can still be chan
   Super Admin switches it off for that company. Alternative: companies stay off until switched on one by one.
   *Suggested default: on for all, off per company when needed.*
 
+## Phase 5 (Super Admin) — 2026-12-13
+Decided by the owner ("OK, Phase 5 shuru karo", see ADR-0014):
+- ✅ **Q-P5-1** Admin panel screens are built now (not only Swagger).
+- ✅ **Q-P5-2** Placeholder plans: **Basic** ₹999/month, ₹9,990/year (5 vehicles, 8 drivers, 3 staff) and **Pro**
+  ₹1,999/month, ₹19,990/year (25 / 40 / 15), all modules, 30-day trial. Plus a test plan **Lite** without some modules,
+  to see `MODULE_NOT_IN_PLAN`. Custom plans and per-company module/limit overrides can be made in the panel.
+  Real names and prices: owner decides later (change them in the panel).
+- ✅ **Q-P5-3** Recording a payment: the panel suggests the next period (+1 month / +1 year); the Super Admin confirms. No automatic renewal.
+- ✅ **Q-P5-4** Support session: 60 minutes, reason required. In Phase 5 it allows booking settings, branding,
+  website contact and re-sending the Owner invitation; later modules add more.
+- ✅ **Q-P5-5** Reminders daily at 09:00 India time, 7 and 1 days before, grace 7 days. **All three can be changed in
+  the platform settings.**
+
+Open (default in place):
+- **Q-P5-6 Is the full audit log part of every plan?** Core modules that every plan always has: Company, Staff,
+  Dashboard. The full audit log is a plan module (the "Lite" test plan does not have it), but every company on every
+  plan can see when the platform's support team accessed its data (support-access list).
+  *Suggested default: keep it so.* Alternative: make Audit a core module too.
+
 ## Platform name ideas (for owner to choose later)
 Working name stays "TaxiPlatform". Ideas below are original suggestions only — owner must check trademark (ipindia.gov.in) and domain availability before choosing:
 SawariDesk · FleetSetu · RahiCloud · GaadiGrid · SafarSetu · CabKhata · PahiyaHQ · ManzilOS · Raahdari
