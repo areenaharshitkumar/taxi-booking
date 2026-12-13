@@ -1,5 +1,6 @@
 // TaxiPlatform database schema (Phase 3: platform, identity & access, sessions, audit;
-// Phase 4: tenant settings, feature flags, Row Level Security - see ADR-0013).
+// Phase 4: tenant settings, feature flags, Row Level Security - see ADR-0013;
+// Phase 5: plans, subscriptions, support sessions, platform settings - see ADR-0014).
 // Source of truth for the design: docs/05-DB-SCHEMA-PROPOSAL.md. Later phases add tables via new migrations.
 //
 // Conventions (05 §1):
@@ -72,6 +73,49 @@ enum ActorType {
   @@map("actor_type")
 }
 
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+
+  @@map("subscription_status")
+}
+
+enum BillingCycle {
+  MONTHLY
+  YEARLY
+
+  @@map("billing_cycle")
+}
+
+/// ONLINE is not used until online payment is enabled by the owner ("Coming soon").
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  ONLINE
+
+  @@map("payment_method")
+}
+
+enum PlanLimit {
+  VEHICLES
+  DRIVERS
+  STAFF
+
+  @@map("plan_limit")
+}
+
+enum SubscriptionNoticeKind {
+  REMINDER
+  GRACE_STARTED
+  EXPIRED
+
+  @@map("subscription_notice_kind")
+}
+
 // ---------------------------------------------------------------- platform & tenants
 
 /// A taxi company using the platform. Platform table: RLS lets taxi_app read only its own row.
@@ -82,6 +126,8 @@ model Tenant {
   legalName        String?      @map("legal_name")
   status           TenantStatus @default(ACTIVE)
   suspensionReason String?      @map("suspension_reason")
+  /// NULL while a new company is still being set up (ADR-0014 §3): the resolver treats it as unknown.
+  setupCompletedAt DateTime?    @map("setup_completed_at") @db.Timestamptz(6)
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -96,6 +142,12 @@ model Tenant {
   refreshTokens    RefreshToken[]
   settings         TenantSettings?
   featureOverrides TenantFeatureOverride[]
+  subscription     TenantSubscription?
+  payments         SubscriptionPayment[]
+  moduleOverrides  TenantModuleOverride[]
+  limitOverrides   TenantLimitOverride[]
+  supportSessions  SupportSession[]
+  notices          SubscriptionNotice[]
 
   @@map("tenants")
 }
@@ -124,7 +176,9 @@ model Module {
   name        String
   description String
 
-  permissions Permission[]
+  permissions     Permission[]
+  plans           PlanModule[]
+  tenantOverrides TenantModuleOverride[]
 
   @@map("modules")
 }
@@ -161,8 +215,10 @@ model PlatformAdmin {
   createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  recoveryCodes PlatformAdminRecoveryCode[]
-  sessions      AuthSession[]
+  recoveryCodes   PlatformAdminRecoveryCode[]
+  sessions        AuthSession[]
+  payments        SubscriptionPayment[]
+  supportSessions SupportSession[]
 
   @@map("platform_admins")
 }
@@ -412,4 +468,203 @@ model TenantFeatureOverride {
   @@unique([tenantId, id])
   @@unique([tenantId, key])
   @@map("tenant_feature_overrides")
+}
+
+// ---------------------------------------------------------------- plans, subscriptions, support (Phase 5)
+
+/// A subscription plan (FR-SA-03). Platform table; a tenant can read only the plan it is on (RLS).
+/// Plans are never deleted, only deactivated (is_active = false: cannot be chosen for new subscriptions).
+model SubscriptionPlan {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name         String   @unique
+  description  String?
+  /// Money: numeric, never a float.
+  priceMonthly Decimal  @map("price_monthly") @db.Decimal(12, 2)
+  priceYearly  Decimal  @map("price_yearly") @db.Decimal(12, 2)
+  trialDays    Int      @default(30) @map("trial_days")
+  /// NULL = no limit.
+  maxVehicles  Int?     @map("max_vehicles")
+  maxDrivers   Int?     @map("max_drivers")
+  maxStaff     Int?     @map("max_staff")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  modules       PlanModule[]
+  subscriptions TenantSubscription[]
+
+  @@map("subscription_plans")
+}
+
+/// Modules included in a plan. Core modules (company, staff, dashboard) are always on, whatever is listed here.
+model PlanModule {
+  planId    String @map("plan_id") @db.Uuid
+  moduleKey String @map("module_key")
+
+  plan   SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  module Module           @relation(fields: [moduleKey], references: [key], onDelete: Restrict)
+
+  @@id([planId, moduleKey])
+  @@map("plan_modules")
+}
+
+/// The one subscription of a tenant (ADR-0014 §1), updated in place. Dates are India-time calendar dates;
+/// trial_ends_on and period_end are the last day included.
+model TenantSubscription {
+  id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String             @unique @map("tenant_id") @db.Uuid
+  planId       String             @map("plan_id") @db.Uuid
+  billingCycle BillingCycle       @default(MONTHLY) @map("billing_cycle")
+  status       SubscriptionStatus
+  trialEndsOn  DateTime?          @map("trial_ends_on") @db.Date
+  periodStart  DateTime?          @map("period_start") @db.Date
+  periodEnd    DateTime?          @map("period_end") @db.Date
+  graceEndsOn  DateTime?          @map("grace_ends_on") @db.Date
+  /// NULL = the platform default grace period.
+  graceDays    Int?               @map("grace_days")
+  cancelledAt  DateTime?          @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason String?            @map("cancel_reason")
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  plan     SubscriptionPlan      @relation(fields: [planId], references: [id], onDelete: Restrict)
+  payments SubscriptionPayment[]
+  notices  SubscriptionNotice[]
+
+  @@unique([tenantId, id])
+  @@index([status])
+  @@map("tenant_subscriptions")
+}
+
+/// A subscription payment recorded by hand by a Super Admin (FR-SA-05). Append-only.
+model SubscriptionPayment {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String        @map("tenant_id") @db.Uuid
+  subscriptionId    String        @map("subscription_id") @db.Uuid
+  amount            Decimal       @db.Decimal(12, 2)
+  method            PaymentMethod
+  paidOn            DateTime      @map("paid_on") @db.Date
+  reference         String?
+  note              String?
+  /// End of the period this payment paid for, when it renewed the subscription.
+  coversUntil       DateTime?     @map("covers_until") @db.Date
+  recordedByAdminId String        @map("recorded_by_admin_id") @db.Uuid
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  subscription TenantSubscription @relation(fields: [tenantId, subscriptionId], references: [tenantId, id], onDelete: Restrict)
+  recordedBy   PlatformAdmin      @relation(fields: [recordedByAdminId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, paidOn(sort: Desc)])
+  @@map("subscription_payments")
+}
+
+/// Adds or removes one module for one tenant, without changing the plan (FR-SA-04).
+model TenantModuleOverride {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  moduleKey        String   @map("module_key")
+  enabled          Boolean
+  reason           String
+  updatedByAdminId String?  @map("updated_by_admin_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  module Module @relation(fields: [moduleKey], references: [key], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, moduleKey])
+  @@map("tenant_module_overrides")
+}
+
+/// A different vehicle / driver / staff limit for one tenant (FR-SA-04). max_value NULL = no limit.
+model TenantLimitOverride {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  limitKey         PlanLimit @map("limit_key")
+  maxValue         Int?      @map("max_value")
+  reason           String
+  updatedByAdminId String?   @map("updated_by_admin_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, limitKey])
+  @@map("tenant_limit_overrides")
+}
+
+/// "Act as support" (FR-SA-11, 07 §11): a Super Admin may change a tenant's data only during one of these.
+/// The tenant can see its own support sessions.
+model SupportSession {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  platformAdminId String    @map("platform_admin_id") @db.Uuid
+  /// Copy of the admin's name: the tenant role cannot read platform_admins.
+  adminName       String    @map("admin_name")
+  reason          String
+  startedAt       DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  endedAt         DateTime? @map("ended_at") @db.Timestamptz(6)
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  admin  PlatformAdmin @relation(fields: [platformAdminId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, platformAdminId], map: "support_sessions_one_open", where: raw("ended_at IS NULL"))
+  @@index([tenantId, startedAt(sort: Desc)])
+  @@map("support_sessions")
+}
+
+/// Subscription emails already sent (reminder / grace started / expired), so none is ever sent twice.
+model SubscriptionNotice {
+  id             String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String                 @map("tenant_id") @db.Uuid
+  subscriptionId String                 @map("subscription_id") @db.Uuid
+  kind           SubscriptionNoticeKind
+  /// The end date the notice is about (trial end, period end or grace end).
+  refDate        DateTime               @map("ref_date") @db.Date
+  /// For reminders: the configured "days before" it stands for. 0 for the other kinds.
+  daysBefore     Int                    @default(0) @map("days_before")
+  sentAt         DateTime               @default(now()) @map("sent_at") @db.Timestamptz(6)
+
+  tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  subscription TenantSubscription @relation(fields: [tenantId, subscriptionId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([subscriptionId, kind, refDate, daysBefore])
+  @@map("subscription_notices")
+}
+
+/// Platform-wide settings (FR-SA-09 + owner request 2026-12-13). Exactly one row (id = 1).
+model PlatformSettings {
+  id               Int      @id @default(1) @db.SmallInt
+  platformName     String   @default("TaxiPlatform") @map("platform_name")
+  supportEmail     String?  @map("support_email")
+  legalFooter      String?  @map("legal_footer")
+  /// "HH:MM", India time: when the daily subscription check runs.
+  reminderTime     String   @default("09:00") @map("reminder_time")
+  /// Days before a trial/period end when reminder emails go out.
+  reminderDays     Int[]    @default([7, 1]) @map("reminder_days")
+  defaultGraceDays Int      @default(7) @map("default_grace_days")
+  updatedByAdminId String?  @map("updated_by_admin_id") @db.Uuid
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("platform_settings")
+}
+
+/// One row per daily job and India-time date: the job runs at most once per day.
+model PlatformJobRun {
+  job        String
+  runDate    DateTime  @map("run_date") @db.Date
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+  summary    Json?
+
+  @@id([job, runDate])
+  @@map("platform_job_runs")
 }

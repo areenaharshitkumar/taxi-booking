@@ -64,6 +64,7 @@ const KEEP_TABLES = new Set([
   'modules',
   'permissions',
   'platform_feature_flags',
+  'platform_settings',
 ]);
 
 /** Starts the real app (same HTTP setup as production) on the test database, with fresh demo data. */
@@ -119,6 +120,19 @@ export async function resetData(
   }
   // Every platform switch back to OFF ("Coming soon"), in case a test turned one on.
   await db.platformFeatureFlag.updateMany({ data: { enabled: false } });
+  // The one platform settings row (created by the migration) back to its defaults.
+  await db.platformSettings.update({
+    where: { id: 1 },
+    data: {
+      platformName: 'TaxiPlatform',
+      supportEmail: null,
+      legalFooter: null,
+      reminderTime: '09:00',
+      reminderDays: [7, 1],
+      defaultGraceDays: 7,
+      updatedByAdminId: null,
+    },
+  });
   // Safety net: only ever flush the test Redis database.
   if (!process.env.REDIS_URL?.endsWith('/1'))
     throw new Error('refusing to flush a non-test Redis database');

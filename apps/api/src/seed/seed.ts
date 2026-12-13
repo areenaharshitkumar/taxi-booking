@@ -8,6 +8,7 @@ import { loadConfig, loadRootEnvFile } from '../config/env';
 import { createPrismaClient } from '../prisma/prisma.service';
 import {
   DEMO_PASSWORD,
+  DEMO_PLANS,
   DEMO_SUPER_ADMIN,
   DEMO_TENANTS,
   DEMO_USERS,
@@ -48,9 +49,12 @@ async function main(): Promise<void> {
     `Password for every demo account: ${DEMO_PASSWORD}`,
     '',
     `Super Admin: ${DEMO_SUPER_ADMIN.email}  (2-step login is set up at the first login)`,
+    `Admin panel: http://${config.PLATFORM_ADMIN_HOST}:3000`,
+    '',
+    `Placeholder plans: ${DEMO_PLANS.map((plan) => plan.name).join(', ')} (Lite = test plan with fewer modules)`,
     '',
     ...DEMO_TENANTS.flatMap((tenant) => [
-      `Tenant "${tenant.displayName}"  slug: ${tenant.slug}  site: http://${tenant.slug}.${config.TENANT_BASE_DOMAIN}:3000`,
+      `Tenant "${tenant.displayName}"  slug: ${tenant.slug}  plan: ${tenant.plan}  site: http://${tenant.slug}.${config.TENANT_BASE_DOMAIN}:3000`,
       ...DEMO_USERS.map(
         (user) => `   ${user.role.padEnd(14)} ${demoEmail(tenant.slug, user.local)}`,
       ),

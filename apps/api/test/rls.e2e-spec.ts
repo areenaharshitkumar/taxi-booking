@@ -14,7 +14,7 @@ import { createTestApp, type TestContext } from './helpers/test-app';
  * so a table added later is tested automatically.
  */
 
-/** Tables that every Phase 4 database must have under RLS (more are found automatically). */
+/** Tables that every Phase 5 database must have under RLS (more are found automatically). */
 const KNOWN_TENANT_TABLES = [
   'audit_logs',
   'auth_sessions',
@@ -22,9 +22,15 @@ const KNOWN_TENANT_TABLES = [
   'refresh_tokens',
   'role_permissions',
   'roles',
+  'subscription_notices',
+  'subscription_payments',
+  'support_sessions',
   'tenant_domains',
   'tenant_feature_overrides',
+  'tenant_limit_overrides',
+  'tenant_module_overrides',
   'tenant_settings',
+  'tenant_subscriptions',
   'user_roles',
   'users',
 ];
@@ -38,6 +44,8 @@ const NO_RLS_ALLOWED: Record<string, string[]> = {
     'platform_feature_flags',
     'platform_admins',
     'platform_admin_recovery_codes',
+    'platform_settings',
+    'platform_job_runs',
   ],
 };
 
@@ -113,6 +121,44 @@ describe('Row Level Security and database roles (T12, T13, T14)', () => {
       });
       await ctx.db.tenantFeatureOverride.create({
         data: { tenantId, key: 'sms', enabled: false, reason: 'isolation test row' },
+      });
+      // Phase 5 tables (the subscription itself comes from the seed).
+      const subscription = await ctx.db.tenantSubscription.findUniqueOrThrow({
+        where: { tenantId },
+      });
+      await ctx.db.subscriptionPayment.create({
+        data: {
+          tenantId,
+          subscriptionId: subscription.id,
+          amount: '999.00',
+          method: 'UPI',
+          paidOn: new Date('2026-12-01T00:00:00Z'),
+          recordedByAdminId: ctx.seed.superAdminId,
+        },
+      });
+      await ctx.db.subscriptionNotice.create({
+        data: {
+          tenantId,
+          subscriptionId: subscription.id,
+          kind: 'REMINDER',
+          refDate: new Date('2026-12-31T00:00:00Z'),
+          daysBefore: 7,
+        },
+      });
+      await ctx.db.tenantModuleOverride.create({
+        data: { tenantId, moduleKey: 'notifications', enabled: true, reason: 'isolation test row' },
+      });
+      await ctx.db.tenantLimitOverride.create({
+        data: { tenantId, limitKey: 'VEHICLES', maxValue: 3, reason: 'isolation test row' },
+      });
+      await ctx.db.supportSession.create({
+        data: {
+          tenantId,
+          platformAdminId: ctx.seed.superAdminId,
+          adminName: 'Demo Super Admin',
+          reason: 'isolation test support session',
+          expiresAt: new Date(Date.now() + 3_600_000),
+        },
       });
     }
     // Platform rows (no tenant) in the shared tables.
@@ -389,6 +435,72 @@ describe('Row Level Security and database roles (T12, T13, T14)', () => {
           tx.tenantFeatureOverride.updateMany({ data: { enabled: true } }),
         ),
       ).rejects.toThrow(/permission denied/i);
+      // A company can never change its own plan, subscription, payments or overrides (Phase 5).
+      for (const attempt of [
+        () =>
+          asTenant(appDb, A, (tx) =>
+            tx.tenantSubscription.updateMany({ data: { status: 'ACTIVE' } }),
+          ),
+        () =>
+          asTenant(appDb, A, (tx) =>
+            tx.subscriptionPlan.updateMany({ data: { priceMonthly: '1' } }),
+          ),
+        () => asTenant(appDb, A, (tx) => tx.planModule.deleteMany({})),
+        () => asTenant(appDb, A, (tx) => tx.subscriptionPayment.deleteMany({})),
+        () =>
+          asTenant(appDb, A, (tx) =>
+            tx.tenantModuleOverride.create({
+              data: { tenantId: A, moduleKey: 'audit', enabled: true, reason: 'self-service' },
+            }),
+          ),
+        () =>
+          asTenant(appDb, A, (tx) =>
+            tx.supportSession.updateMany({ data: { endedAt: new Date() } }),
+          ),
+        () => asTenant(appDb, A, (tx) => tx.platformSettings.count()),
+        () => asTenant(appDb, A, (tx) => tx.platformJobRun.count()),
+      ]) {
+        await expect(attempt()).rejects.toThrow(/permission denied/i);
+      }
+    });
+
+    it('a company sees only the plan it is on, never other plans (custom plans stay private)', async () => {
+      const custom = await ctx.db.subscriptionPlan.create({
+        data: {
+          name: 'Custom deal for B',
+          priceMonthly: '1.00',
+          priceYearly: '10.00',
+          modules: { create: [{ moduleKey: 'company' }] },
+        },
+      });
+      await ctx.db.tenantSubscription.update({
+        where: { tenantId: B },
+        data: { planId: custom.id },
+      });
+      try {
+        const aPlanId = (
+          await ctx.db.tenantSubscription.findUniqueOrThrow({ where: { tenantId: A } })
+        ).planId;
+        const seenByA = await asTenant(appDb, A, (tx) =>
+          tx.subscriptionPlan.findMany({ select: { id: true } }),
+        );
+        expect(seenByA).toEqual([{ id: aPlanId }]);
+        const modulesSeenByA = await asTenant(appDb, A, (tx) =>
+          tx.planModule.findMany({ select: { planId: true } }),
+        );
+        expect(new Set(modulesSeenByA.map((m) => m.planId))).toEqual(new Set([aPlanId]));
+        const seenByB = await asTenant(appDb, B, (tx) =>
+          tx.subscriptionPlan.findMany({ select: { id: true } }),
+        );
+        expect(seenByB).toEqual([{ id: custom.id }]);
+        await expect(asTenant(appDb, null, (tx) => tx.subscriptionPlan.count())).resolves.toBe(0);
+        await expect(asTenant(appDb, null, (tx) => tx.planModule.count())).resolves.toBe(0);
+      } finally {
+        await ctx.db.tenantSubscription.update({
+          where: { tenantId: B },
+          data: { planId: ctx.seed.plans.Lite },
+        });
+      }
     });
   });
 
@@ -400,7 +512,7 @@ describe('Row Level Security and database roles (T12, T13, T14)', () => {
         () => platformDb.userRole.count(),
         () => platformDb.authToken.count(),
         () => platformDb.tenantSettings.count(),
-        () => platformDb.tenantFeatureOverride.count(),
+        () => platformDb.rolePermission.count(),
       ]) {
         await expect(query()).rejects.toThrow(/permission denied/i);
       }
@@ -433,12 +545,38 @@ describe('Row Level Security and database roles (T12, T13, T14)', () => {
       ).rejects.toThrow(SESSION_NOT_VISIBLE);
     });
 
-    it('can read tenants and domains (to resolve hosts) but not change them', async () => {
+    it('can create and edit companies and their addresses (Super Admin), but never delete them', async () => {
       await expect(platformDb.tenant.count()).resolves.toBeGreaterThanOrEqual(2);
       await expect(platformDb.tenantDomain.count()).resolves.toBeGreaterThanOrEqual(2);
+      const name = (await ctx.db.tenant.findUniqueOrThrow({ where: { id: A } })).displayName;
+      await platformDb.tenant.update({ where: { id: A }, data: { displayName: name } });
+      await expect(platformDb.tenant.delete({ where: { id: A } })).rejects.toThrow(
+        /permission denied/i,
+      );
+      await expect(platformDb.tenantDomain.deleteMany({ where: { tenantId: A } })).rejects.toThrow(
+        /permission denied/i,
+      );
+    });
+
+    it('manages plans, subscriptions, overrides and support sessions; payments are append-only', async () => {
+      // Platform data about companies: visible for all companies (the Super Admin needs the full list).
+      const subscriptions = await platformDb.tenantSubscription.findMany({
+        select: { tenantId: true },
+      });
+      expect(new Set(subscriptions.map((s) => s.tenantId))).toEqual(new Set([A, B]));
+      await expect(platformDb.subscriptionPayment.count()).resolves.toBeGreaterThanOrEqual(2);
+      await expect(platformDb.tenantFeatureOverride.count()).resolves.toBeGreaterThanOrEqual(2);
+      await expect(platformDb.supportSession.count()).resolves.toBeGreaterThanOrEqual(2);
+      await expect(platformDb.platformSettings.count()).resolves.toBe(1);
       await expect(
-        platformDb.tenant.update({ where: { id: A }, data: { displayName: 'Hacked' } }),
+        platformDb.subscriptionPayment.updateMany({ data: { amount: '1.00' } }),
       ).rejects.toThrow(/permission denied/i);
+      await expect(platformDb.subscriptionPayment.deleteMany({})).rejects.toThrow(
+        /permission denied/i,
+      );
+      await expect(platformDb.subscriptionPlan.deleteMany({})).rejects.toThrow(
+        /permission denied/i,
+      );
     });
   });
 

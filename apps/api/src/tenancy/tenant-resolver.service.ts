@@ -135,10 +135,12 @@ export class TenantResolverService {
         slug: true,
         displayName: true,
         status: true,
+        setupCompletedAt: true,
         domains: { where: { isPrimary: true }, select: { host: true }, take: 1 },
       },
     });
-    if (!tenant) return null;
+    // A company still being set up (ADR-0014 §3) is not reachable yet.
+    if (!tenant?.setupCompletedAt) return null;
     return {
       id: tenant.id,
       slug: tenant.slug,

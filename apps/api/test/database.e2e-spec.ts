@@ -1,4 +1,5 @@
 import {
+  CORE_MODULES,
   DEFAULT_ROLE_PERMISSIONS,
   FEATURE_FLAGS,
   MODULES,
@@ -224,6 +225,139 @@ describe('database', () => {
           ),
         ).rejects.toThrow(/tenant_settings_/);
       }
+    });
+
+    it('plans: name, prices, trial days and limits are checked by the database', async () => {
+      const base = { priceMonthly: '1.00', priceYearly: '10.00' };
+      for (const data of [
+        { ...base, name: ' padded ' },
+        { ...base, name: 'two\nlines' },
+        { ...base, name: 'Negative', priceMonthly: '-1.00' },
+        { ...base, name: 'Long trial', trialDays: 91 },
+        { ...base, name: 'Bad limit', maxVehicles: -1 },
+      ]) {
+        await expect(ctx.db.subscriptionPlan.create({ data })).rejects.toThrow(
+          /subscription_plans_/,
+        );
+      }
+      await expect(
+        ctx.db.subscriptionPlan.create({ data: { ...base, name: 'Basic' } }),
+      ).rejects.toThrow(/unique/i);
+    });
+
+    it('subscriptions: each status needs its dates; payments must be positive', async () => {
+      const tenantId = ctx.seed.tenants.bareilly.id;
+      for (const data of [
+        { status: 'TRIAL' as const, trialEndsOn: null },
+        { status: 'ACTIVE' as const, periodStart: null, periodEnd: null },
+        { status: 'PAST_DUE' as const, graceEndsOn: null },
+        { status: 'CANCELLED' as const, cancelledAt: null },
+        {
+          periodStart: new Date('2026-12-10T00:00:00Z'),
+          periodEnd: new Date('2026-12-01T00:00:00Z'),
+        },
+        { graceDays: 61 },
+      ]) {
+        await expect(
+          ctx.db.tenantSubscription.update({ where: { tenantId }, data }),
+        ).rejects.toThrow(/tenant_subscriptions_/);
+      }
+      const subscription = await ctx.db.tenantSubscription.findUniqueOrThrow({
+        where: { tenantId },
+      });
+      await expect(
+        ctx.db.subscriptionPayment.create({
+          data: {
+            tenantId,
+            subscriptionId: subscription.id,
+            amount: '0.00',
+            method: 'CASH',
+            paidOn: new Date('2026-12-01T00:00:00Z'),
+            recordedByAdminId: ctx.seed.superAdminId,
+          },
+        }),
+      ).rejects.toThrow(/subscription_payments_amount/);
+    });
+
+    it('a payment can only belong to a subscription of the same tenant (composite foreign key)', async () => {
+      const other = await ctx.db.tenantSubscription.findUniqueOrThrow({
+        where: { tenantId: ctx.seed.tenants.demo2.id },
+      });
+      await expect(
+        ctx.db.subscriptionPayment.create({
+          data: {
+            tenantId: ctx.seed.tenants.bareilly.id,
+            subscriptionId: other.id,
+            amount: '10.00',
+            method: 'UPI',
+            paidOn: new Date('2026-12-01T00:00:00Z'),
+            recordedByAdminId: ctx.seed.superAdminId,
+          },
+        }),
+      ).rejects.toThrow(/foreign key/i);
+    });
+
+    it('core modules can never be switched off for a company; support sessions need a real reason', async () => {
+      const tenantId = ctx.seed.tenants.bareilly.id;
+      for (const moduleKey of CORE_MODULES) {
+        await expect(
+          ctx.db.tenantModuleOverride.create({
+            data: { tenantId, moduleKey, enabled: false, reason: 'try to remove core' },
+          }),
+        ).rejects.toThrow(/tenant_module_overrides_core_stays_on/);
+      }
+      await expect(
+        ctx.db.supportSession.create({
+          data: {
+            tenantId,
+            platformAdminId: ctx.seed.superAdminId,
+            adminName: 'Admin',
+            reason: 'short',
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+        }),
+      ).rejects.toThrow(/support_sessions_reason/);
+    });
+
+    it('platform settings: exactly one row, reminder time and days within their limits', async () => {
+      await expect(ctx.db.platformSettings.create({ data: { id: 2 } })).rejects.toThrow(
+        /platform_settings_single_row/,
+      );
+      for (const data of [
+        { reminderTime: '9:00' },
+        { reminderTime: '24:00' },
+        { reminderDays: [] },
+        { reminderDays: [0] },
+        { reminderDays: [61] },
+        { reminderDays: [1, 2, 3, 4, 5, 6] },
+        { defaultGraceDays: 61 },
+        { supportEmail: 'Upper@Case.test' },
+      ]) {
+        await expect(ctx.db.platformSettings.update({ where: { id: 1 }, data })).rejects.toThrow(
+          /platform_settings_/,
+        );
+      }
+    });
+  });
+
+  it('the demo seed puts every demo company on a plan with a trial; "Lite" lacks some modules', async () => {
+    const subscriptions = await ctx.db.tenantSubscription.findMany({
+      select: { status: true, plan: { select: { name: true } }, tenantId: true },
+    });
+    expect(subscriptions).toHaveLength(2);
+    expect(subscriptions.every((s) => s.status === 'TRIAL')).toBe(true);
+    const lite = await ctx.db.planModule.findMany({
+      where: { planId: ctx.seed.plans.Lite },
+      select: { moduleKey: true },
+    });
+    const liteModules = lite.map((m) => m.moduleKey);
+    expect(liteModules).not.toContain('audit');
+    for (const core of CORE_MODULES) expect(liteModules).toContain(core);
+    const settings = await ctx.db.platformSettings.findUniqueOrThrow({ where: { id: 1 } });
+    expect(settings).toMatchObject({
+      reminderTime: '09:00',
+      reminderDays: [7, 1],
+      defaultGraceDays: 7,
     });
   });
 });
