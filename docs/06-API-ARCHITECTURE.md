@@ -259,17 +259,24 @@ Legend: **MVP** unless marked *(Later)* or *(Soon)*. "Perm" = required permissio
 | `POST /platform/auth/totp/verify` `{ challengeId, code \| recoveryCode }` | Second step. Creates the session. |
 | `POST /platform/auth/totp/setup` · `/totp/confirm` | First-time setup: QR code → confirm with a code → recovery codes shown once |
 | `POST /platform/auth/recovery-codes/regenerate` · `POST /platform/auth/totp/reset` | Needs password + current code. Old codes and secret stop working. |
-| `GET/POST /platform/tenants` · `GET/PATCH /platform/tenants/{id}` | Tenant management (create sends owner invite) |
-| `POST /platform/tenants/{id}/suspend` `{ reason }` · `/reactivate` | Status (manual only) |
-| `GET/POST /platform/tenants/{id}/domains` *(custom: Later)* | Domains |
-| `GET/PUT /platform/tenants/{id}/feature-overrides` | Per-tenant modules/limits |
-| `GET/POST /platform/plans` · `PATCH /platform/plans/{id}` · `GET /platform/modules` | Plans & modules |
-| `GET /platform/tenants/{id}/subscription` · `POST /platform/tenants/{id}/subscription` (change plan/cycle) | Subscriptions |
-| `POST /platform/subscriptions/{id}/payments` | Manual subscription payment |
-| `GET /platform/subscriptions?status=PAST_DUE` | Due / grace / expired list |
-| `POST /platform/tenants/{id}/support-session` `{ reason }` | Time-limited "act as support" (audit-logged) |
-| `GET/PATCH /platform/settings` | Platform name, reminder days, default grace, reserved subdomains |
-| `GET /platform/audit-logs` · `GET /platform/dashboard` | Audit & counts |
+| `GET/POST /platform/tenants` · `GET/PATCH /platform/tenants/{id}` | Companies (create = subdomain + trial + Owner invite; `?q=&status=&subscriptionStatus=`) |
+| `POST /platform/tenants/{id}/suspend` `{ reason }` · `/reactivate` · `/finish-setup` `{ ownerName, ownerEmail }` | Status (manual only, takes effect at once); repeat an incomplete setup |
+| `GET /platform/tenants/{id}/users` · `/settings` · `/audit-logs` | **Read-only** views of the company's data (read as that company, RLS) |
+| `GET /platform/tenants/{id}/subscription` · `PATCH …/subscription` `{ planId?, billingCycle?, graceDays?, trialEndsOn? }` | Subscription; the GET also returns the suggested next period |
+| `POST /platform/tenants/{id}/subscription/payments` `{ amount, paidOn, method, reference?, note?, newPeriodEnd? }` · `…/subscription/cancel` `{ reason }` | Manual payment (renews when `newPeriodEnd` is given); cancel never suspends |
+| `GET /platform/tenants/{id}/access` · `PUT/DELETE …/modules/{module}` · `…/limits/{VEHICLES\|DRIVERS\|STAFF}` · `…/features/{key}` | Effective modules/limits/services and per-company overrides (reason required; core modules stay on) |
+| `GET/POST /platform/tenants/{id}/support-sessions` `{ reason }` · `POST …/support-sessions/{sid}/end` | Support sessions (60 min, logged in the company's own log) |
+| `PATCH /platform/tenants/{id}/support/settings` · `/support/branding` · `/support/website` · `POST /support/resend-owner-invite` | **Only inside an open support session** of this admin, else `403 SUPPORT_SESSION_REQUIRED` |
+| `GET/POST /platform/plans` · `GET/PATCH /platform/plans/{id}` · `GET /platform/modules` | Plans & modules (never deleted: deactivate) |
+| `GET /platform/subscriptions?status=PAST_DUE,EXPIRED` | Due / grace / expired list |
+| `GET /platform/feature-flags` · `PATCH /platform/feature-flags/{key}` `{ enabled }` | Platform switches; ON refused (`409 NOT_ENABLED`) until the owner enables the service |
+| `GET/PATCH /platform/settings` | Platform name, support email, footer, reminder time/days, default grace (reserved subdomains read-only) |
+| `GET /platform/audit-logs?scope=platform\|tenant&tenantId=` · `GET /platform/dashboard` | Audit (one scope at a time) & counts |
+
+The company itself (Phase 5): `GET /tenant/subscription` (`subscription.read`: own plan, modules, limits, payments),
+`GET /tenant/audit-logs` (`audit.read`, plan module "Audit"), `GET /tenant/support-access` (`company.read`, every plan).
+Any route whose permission belongs to a module that is not in the company's plan answers `403 MODULE_NOT_IN_PLAN`
+(ADR-0014 §5).
 
 ### 11.7 Webhooks (Soon)
 `POST /webhooks/payments/razorpay` returns `501 NOT_ENABLED` until Razorpay is enabled. Then it verifies the signature, is idempotent by event id, and never trusts the payload amount without checking it with the provider.

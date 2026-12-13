@@ -41,16 +41,18 @@ You need Windows, the VS Code editor, and about 30 minutes the first time.
    ```powershell
    npm run dev
    ```
-   Wait until you see `API running` and `Ready`. Stop with `Ctrl + C`.
+   Wait until you see `API running`, `Worker running` and `Ready`. Stop with `Ctrl + C`.
 8. **Open in your browser:**
    - Website: http://localhost:3000, which should show **API status: Online**
    - API health check: http://localhost:4000/api/v1/health
    - API documentation (Swagger): http://localhost:4000/api/docs
    - The two demo companies' public data (Phase 4): http://bareilly.localhost:4000/api/v1/tenant/public-profile
      and http://demo2.localhost:4000/api/v1/tenant/public-profile
+   - **Super Admin panel (Phase 5): http://admin.localhost:3000** (`superadmin@taxiplatform.test`, 2-step login)
 
 **Already set up before Phase 4?** Run once: `npm run setup:env`, `npm run db:setup`, `npm run db:migrate`,
 `npm run db:seed` (details: `docs/LOCAL_SETUP_WINDOWS.md` §7).
+**Already set up before Phase 5?** Run once: `npm install`, `npm run db:migrate`, `npm run db:seed`.
 
 ---
 
@@ -58,8 +60,8 @@ You need Windows, the VS Code editor, and about 30 minutes the first time.
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Start API (port 4000) and website (port 3000) together |
-| `npm run dev:api` / `npm run dev:web` | Start only one of them |
+| `npm run dev` | Start API (port 4000), background worker and website (port 3000) together |
+| `npm run dev:api` / `npm run dev:worker` / `npm run dev:web` | Start only one of them |
 | `npm run doctor` | Check Node, `.env`, PostgreSQL, Redis/Memurai and Mailpit |
 | `npm run services:start` / `services:stop` / `services:status` | Start/stop services installed from zip files (Plan B) |
 | `npm run db:setup` | Create the database users and databases (local, safe to repeat) |
@@ -81,8 +83,8 @@ You need Windows, the VS Code editor, and about 30 minutes the first time.
 
 ```
 apps/
-  api/          NestJS backend (REST API under /api/v1, Swagger at /api/docs)
-  web/          Next.js website (customer site and dashboards, later phases)
+  api/          NestJS backend (REST API under /api/v1, Swagger at /api/docs) + background worker (src/worker.ts)
+  web/          Next.js website: Super Admin panel (admin.localhost), company pages (later phases)
 packages/
   shared/       Types and constants shared by API and website (error codes, permissions, roles)
 prisma/         Database schema and migrations (Prisma)

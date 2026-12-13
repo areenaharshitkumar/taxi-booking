@@ -220,13 +220,23 @@ npm run db:seed      # refreshes the demo data (demo taglines and colours)
 npm run doctor       # every line must say OK
 ```
 
+### Updating an existing setup to Phase 5 (once)
+Phase 5 (2026-12-13) adds one package (BullMQ, for background jobs) and new tables. Run once, in this order:
+```powershell
+npm install          # installs BullMQ (free, MIT licence)
+npm run db:migrate   # plans, subscriptions, payments, support sessions, platform settings
+npm run db:seed      # placeholder plans Basic / Pro / Lite; bareilly on Pro, demo2 on Lite (30-day trials)
+npm run doctor       # every line must say OK
+```
+If `npm run dev` was already running, stop it (`Ctrl + C`) and start it again: it now starts three parts.
+
 ---
 
 ## 8. Daily use
 
 ```powershell
 npm run services:start   # Plan B services only (Plan A services start with Windows)
-npm run dev              # starts the API and the website together; stop with Ctrl + C
+npm run dev              # starts the API, the background worker and the website together; stop with Ctrl + C
 npm run services:stop    # optional, at the end of the day
 ```
 
@@ -235,6 +245,10 @@ Open:
 - API health: http://localhost:4000/api/v1/health
 - API documentation (Swagger): http://localhost:4000/api/docs
 - Email inbox (Mailpit): http://localhost:8025
+- **Super Admin panel (Phase 5): http://admin.localhost:3000**
+
+The terminal shows three coloured parts: `[api]`, `[worker]` (background jobs; it checks subscriptions once a day at
+the reminder time, 09:00 India time by default) and `[web]`.
 
 ### Seeing the two demo companies side by side (Phase 4)
 Chrome, Edge and Firefox open `*.localhost` addresses on your own PC without any extra setting. With `npm run dev`
@@ -247,6 +261,33 @@ Each address shows only its own company. Try also:
 - http://nosuchcompany.localhost:4000/api/v1/tenant/public-profile → **404** (unknown company)
 
 The website pages for each company come in Phase 10; this is the data they will use.
+
+### Trying the Super Admin panel (Phase 5)
+1. Open http://admin.localhost:3000 and log in with `superadmin@taxiplatform.test` / `DevOnly-Taxi-2026!`.
+2. **First time only:** scan the QR code with an authenticator app (Google/Microsoft Authenticator, Aegis…), type the
+   6-digit code, and **save the 10 recovery codes** shown once. Later logins ask only for the 6-digit code.
+   (If 2-step login was already set up in Phase 3 testing, use the same app.)
+3. **Dashboard:** counts of companies and subscriptions.
+4. **Companies → New company:** e.g. name "Sharma Travels", web address `sharma`, Owner name and email, plan Basic.
+   Open Mailpit (http://localhost:8025): the invitation email is there. Its link opens
+   `http://sharma.localhost:3000/accept-invite#token=…` where the Owner sets a password.
+5. **A company's page** has five tabs:
+   - *Overview*: details, change the name, **suspend** (reason) / reactivate, staff list (read-only), settings (read-only).
+   - *Subscription*: change plan/cycle/grace days, extend the trial, cancel, **record a payment** (the next period is
+     suggested; untick "renew" to record money only), payment list.
+   - *Modules & limits*: add or remove a module **for this company only**, set a different vehicle/driver/staff limit,
+     switch a service off for this company. Type a reason first (it goes to the audit log).
+   - *Support*: start a support session (reason, 60 minutes). Only then can you change the company's branding, website
+     contact or booking settings, or re-send the Owner invitation.
+   - *Audit log*: the company's own log (support actions show your name).
+6. **Plans:** placeholder plans Basic, Pro and the test plan Lite; create your own plans.
+7. **Payments due**, **Services** (all "Coming soon"), **Audit log** (platform or one company), **Settings** (reminder
+   time, reminder days, grace days).
+
+**See `MODULE_NOT_IN_PLAN` yourself:** demo company `demo2` is on the test plan Lite, which has no Audit module.
+In Swagger (http://localhost:4000/api/docs), log in as `owner@demo-two.test` with tenant `demo2` (steps below) and run
+**GET /api/v1/tenant/audit-logs** → `403 MODULE_NOT_IN_PLAN`. With `bareilly` (Pro) the same call answers 200. Then, in
+the panel, open *Second Demo Cabs → Modules & limits* and add **audit** for this company: the same call now answers 200.
 
 ### Trying the login (Phase 3, before the login pages exist)
 1. Open Swagger: http://localhost:4000/api/docs
@@ -277,3 +318,8 @@ The website pages for each company come in Phase 10; this is the data they will 
 | Tests fail with **Could not prepare the test database** | Start the services (`npm run services:start`) and run `npm run db:setup` once. |
 | Login answers **Too many attempts** | Wait one minute (5 login tries per minute per computer). |
 | Demo login says **Email or password is wrong** after many tries | The account is locked for 15 minutes; `npm run db:seed` unlocks the demo accounts. |
+| http://admin.localhost:3000 does not open | Use Chrome, Edge or Firefox (they send `*.localhost` to your PC). Check that `npm run dev` shows `[web] ✓ Ready`. |
+| Admin panel says **The server cannot be reached** | The API is not running: look for errors under `[api]` in the `npm run dev` window. |
+| Lost the phone with the authenticator app | Log in with one of the recovery codes; if they are lost too: `docs/RUNBOOK_BREAK_GLASS.md`. |
+| `[worker]` keeps printing "Waiting for the API build..." | The API part failed to compile: read the `[api]` lines above. Without `npm run dev`, run `npm run build -w @taxi/api` first. |
+| A new company shows **Setup incomplete** | Open it and use **Finish setup** (enter the Owner again); it is safe to repeat. |

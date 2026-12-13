@@ -45,7 +45,7 @@ npm run check   (format → lint → typecheck → build → all tests)
 | T17 | Emails of A contain B data | ✅ A's email has only A's name and A's address (and vice versa) | tenant-isolation › T17 |
 | T18 | Suspended tenant | ✅ site 403 `TENANT_SUSPENDED`, login 403, existing session 403; A unaffected | tenant-isolation › T18 |
 | T19 | Same email in A and B | ✅ two separate accounts allowed | tenant-isolation › T19, database › same email |
-| T20 | Super Admin writes tenant data without a support session | ⏳ Phase 5 (Super Admin modules) | — |
+| T20 | Super Admin writes tenant data without a support session | ✅ **Phase 5:** 403 `SUPPORT_SESSION_REQUIRED`; with a session only for that company, logged in its own audit log | platform-admin › support sessions (T20) |
 
 ⏳ = the feature the attack needs does not exist yet. The tests are written with that module (`07` §18). Because the
 database checks read the table list from PostgreSQL itself, **every new tenant table is covered by T12/T13 automatically**.

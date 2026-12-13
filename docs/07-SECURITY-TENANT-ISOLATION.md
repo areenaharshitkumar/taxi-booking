@@ -164,6 +164,11 @@ Each layer would stop a cross-tenant leak **even if the layer before it failed**
 - Editing tenant data requires a **support session** with a written reason. It is time-limited (🔶 60 min), every action in it is audit-logged, and the tenant owner can see these entries in their audit log.
 - Suspension and reactivation are always manual, with a reason (owner decision).
 - 2-step verification (TOTP) is **mandatory**, with recovery codes and break-glass reset (§4).
+- **Built in Phase 5 (ADR-0014 §4):** reading a company's data runs *as that company* (TenantDb + RLS, one company at
+  a time); the platform role still has no access to tenant business tables. Changes need the admin's own open support
+  session (reason 10–500 characters, 60 minutes, one per admin and company); without it `403 SUPPORT_SESSION_REQUIRED`
+  (test T20). Start, end and every change are written to the company's own audit log with the session id, and every
+  company (every plan) sees its support sessions at `GET /tenant/support-access`.
 
 ## 12. Database & infrastructure security
 | Item | Local dev (now) | Production (Phase 14) |
@@ -244,6 +249,7 @@ Every row runs in CI with **two seeded tenants (A and B)**. A test passes only i
 | 2 | `.env` validation, gitignore, CI with lint/typecheck/tests, `npm audit`, secret scan, Dependabot, security headers skeleton |
 | 3 | argon2id, sessions, refresh rotation, lockout, rate limits, CSRF, deny-by-default guard, auth audit events, authorization test matrix, **Super Admin TOTP + recovery codes + break-glass command** |
 | 4 | RLS + DB roles, composite FKs, tenant resolver, isolation test matrix T1–T20. **Built 2026-12-13** (ADR-0013); results and the rows that wait for later modules: `docs/PHASE4_ISOLATION_PROOF.md` |
-| 5–12 | Each module adds its rows to both matrices. Money controls (Phase 11). Upload controls (Phase 7, Later). |
+| 5 | Super Admin area: platform role may create/edit companies (never delete) and owns plans/subscriptions; new tenant tables under RLS (company reads its own rows only; plans private per company); support sessions + T20; `MODULE_NOT_IN_PLAN` in AccessGuard; platform switches cannot be turned on before "ENABLE <service>". **Built 2026-12-13** (ADR-0014). |
+| 6–12 | Each module adds its rows to both matrices. Money controls (Phase 11). Upload controls (Phase 7, Later). |
 | 13 | Full audit: OWASP Top 10 review, dependency audit, re-run of all matrices, header/CSP check, backup/restore plan, report `13-SECURITY-AUDIT-REPORT.md` |
 | 14 | Network/firewall, TLS, backups, monitoring, production secrets, restore test |

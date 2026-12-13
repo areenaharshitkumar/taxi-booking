@@ -21,5 +21,7 @@ turn on something the platform has not enabled. The current switches are visible
 `GET /api/v1/tenant/public-profile` (`features`) and to staff in `GET /api/v1/tenant/settings`.
 
 **Enabling a service later** (only after the owner writes "ENABLE <service>"): add its provider code and keys, test it,
-then turn its platform switch on (Super Admin screen in Phase 5; until then a reviewed migration). Turning a switch on
-without a working provider would still give `NOT_ENABLED` from the disabled adapter, never a fake success.
+mark the provider as ready (`PROVIDERS_READY` in `apps/api/src/platform/platform-admin.controller.ts`), then turn its
+platform switch on in the Super Admin panel (**Services**). **Since Phase 5 (ADR-0014 §6)** the API refuses to switch a
+service on (`409 NOT_ENABLED`) while its provider is not ready, so a switch can never be turned on by mistake.
+Switching a service **off for one company** works now (company page → Modules & limits → Services).

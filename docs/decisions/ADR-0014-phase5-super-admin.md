@@ -104,11 +104,15 @@ date) and the Super Admin confirms or changes the end date. Nothing renews autom
   The tick starts the daily check when it is due and records the run in `platform_job_runs`, so changing the reminder
   time takes effect at once and the check runs at most once per day, even with several workers.
 - Email sending stays in-process for now (queue with retries and delivery log: Phase 11). A failed reminder email is
-  logged and retried at the next tick.
+  logged and retried at the next tick. Each email is recorded in `subscription_notices` once all its recipients got it;
+  recipients who already got it are remembered in Redis for a week, so a retry never sends anyone the same email twice.
+- The day's run row is also the lock: a failed run is released for the next tick, and a run whose worker crashed is
+  taken over after 10 minutes.
 
 ### 9. Admin panel (web)
 - `admin.localhost:3000` (production: `admin.<domain>`). A Next.js `proxy.ts` sends every page on the admin host to the
-  admin screens and hides them on all other hosts.
+  admin screens and hides them on all other hosts. This is **navigation only**: the API is what protects the data
+  (Super Admin routes answer 404 on company hosts and 401 without a Super Admin session).
 - **Same origin for the API:** in development a small Next.js route forwards `/api/v1/*` to the API **keeping the
   browser's Host header**, so the API sees `admin.localhost` exactly as it will behind Nginx in production. No CORS
   or proxy-trust change in the API. The route refuses to run in production (Nginx does this job there, Phase 14).
