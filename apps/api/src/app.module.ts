@@ -7,6 +7,7 @@ import { HttpExceptionFilter } from './common/http-exception.filter';
 import { APP_CONFIG, type AppConfig } from './config/env';
 import { HealthModule } from './health/health.module';
 import { MailModule } from './mail/mail.module';
+import { PlansModule } from './plans/plans.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
 import { TenancyModule } from './tenancy/tenancy.module';
@@ -26,6 +27,7 @@ export class AppModule {
         MailModule,
         TenancyModule,
         AuditModule,
+        PlansModule,
         AuthModule,
         HealthModule,
       ],

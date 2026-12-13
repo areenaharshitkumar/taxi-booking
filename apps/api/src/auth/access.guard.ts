@@ -1,7 +1,15 @@
-import { type CanActivate, type ExecutionContext, Injectable, Logger } from '@nestjs/common';
+import {
+  type CanActivate,
+  type ExecutionContext,
+  HttpStatus,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { AppError } from '../common/app-error';
+import { modulesNeededBy } from '../plans/access-rules';
+import { PlanAccessService } from '../plans/plan-access.service';
 import { TenantResolverService } from '../tenancy/tenant-resolver.service';
 import { ACCESS_RULE, type AccessRule } from './access.decorators';
 import { AccessTokenService } from './access-token.service';
@@ -17,6 +25,8 @@ import { SessionService } from './session.service';
  *     in the token (else 404, logged). The session and permission lookups then run in that tenant's
  *     RLS context, so even a forged match could not read another tenant's rows.
  *   Super Admin: never on a tenant host (404)
+ *   plan: every module the route's permissions belong to must be in the company's plan
+ *     (else 403 MODULE_NOT_IN_PLAN; core modules always pass; ADR-0014 §5)
  *   permissions: the user must have every permission the route requires (else 403)
  */
 @Injectable()
@@ -29,6 +39,7 @@ export class AccessGuard implements CanActivate {
     private readonly sessions: SessionService,
     private readonly tenants: TenantResolverService,
     private readonly roles: RolesService,
+    private readonly plans: PlanAccessService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -71,6 +82,19 @@ export class AccessGuard implements CanActivate {
     if (!(await this.sessions.isActive(claims.sid, subject))) throw AppError.unauthenticated();
 
     if (rule.permissions.length > 0) {
+      const needed = modulesNeededBy(rule.permissions);
+      if (needed.length > 0) {
+        const enabled = await this.plans.enabledModules();
+        const missing = needed.find((module) => !enabled.has(module));
+        if (missing) {
+          throw new AppError(
+            HttpStatus.FORBIDDEN,
+            'MODULE_NOT_IN_PLAN',
+            'This feature is not part of your plan.',
+            { module: missing },
+          );
+        }
+      }
       const granted = await this.roles.permissionsOf(tenant.id, claims.sub);
       if (!rule.permissions.every((permission) => granted.has(permission)))
         throw AppError.forbidden();

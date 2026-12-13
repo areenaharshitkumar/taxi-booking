@@ -5,6 +5,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { PlatformDb } from '../prisma/platform-db.service';
 import type { Db } from '../prisma/prisma.service';
 import { TenantDb } from '../tenancy/tenant-db.service';
+import { AuditQueryService } from './audit-query.service';
 
 /** Audit actions written by the auth modules (07 §14). Later phases add their own. */
 export type AuditAction =
@@ -94,5 +95,8 @@ export class AuditService {
 }
 
 @Global()
-@Module({ providers: [AuditService], exports: [AuditService] })
+@Module({
+  providers: [AuditService, AuditQueryService],
+  exports: [AuditService, AuditQueryService],
+})
 export class AuditModule {}
