@@ -12,6 +12,7 @@ export const API_VERSION = '1';
 
 export * from './errors';
 export * from './permissions';
+export * from './tenancy';
 
 /** Response of GET /api/v1/health. Deliberately minimal: no internal details are leaked. */
 export interface HealthResponse {

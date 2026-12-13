@@ -1,4 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
+import request from 'supertest';
 import { MetadataScanner, ModulesContainer, Reflector } from '@nestjs/core';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import {
@@ -135,8 +136,17 @@ describe('Authorization (roles × permissions, deny by default)', () => {
   });
 
   it('tenant users, even the Owner, can never reach Super Admin routes', async () => {
-    await browsers.owner.get('/api/v1/test-probe/platform-only').expect(401);
-    await browsers.owner.get('/api/v1/platform/auth/me').expect(401);
+    // On a tenant host the Super Admin area does not exist at all (Phase 4: 404, not 401).
+    await browsers.owner.get('/api/v1/test-probe/platform-only').expect(404);
+    await browsers.owner.get('/api/v1/platform/auth/me').expect(404);
+    // On the admin host a tenant cookie is simply not a Super Admin login.
+    const ownerToken = browsers.owner.cookie('taxi_at', '/api/v1/x');
+    expect(ownerToken).toBeDefined();
+    await request(ctx.app.getHttpServer())
+      .get('/api/v1/platform/auth/me')
+      .set('Host', 'admin.localhost')
+      .set('Cookie', `taxi_at=${ownerToken}`)
+      .expect(401);
   });
 
   it('the Owner of company A has no permissions on company B (404, nothing revealed)', async () => {

@@ -9,8 +9,9 @@ export function createPrismaClient(connectionString: string): PrismaClient {
 }
 
 /**
- * The database client for the running API. It always connects as the restricted app role (DATABASE_URL);
- * the connection is opened on first use.
+ * The tenant database client of the running API: the restricted app role taxi_app (DATABASE_URL), opened on
+ * first use. Row Level Security applies to every tenant table, so use it ONLY through TenantDb.transaction(),
+ * which sets the tenant of the request first. Used directly it sees no tenant rows at all.
  */
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleDestroy {

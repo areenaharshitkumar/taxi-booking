@@ -117,14 +117,44 @@ const checks = {
     }
     try {
       const { rows } = await client.query(
-        "SELECT to_regclass('public.users') IS NOT NULL AS ready",
+        "SELECT to_regclass('public.users') IS NOT NULL AS ready, " +
+          "to_regclass('public.tenant_settings') IS NOT NULL AS phase4",
       );
       if (!rows[0]?.ready)
         throw new Error('logged in, but the tables are missing. Run: npm run db:migrate');
-      return `PostgreSQL on ${url.hostname}:${port}: login as ${url.username} OK, tables present`;
+      if (!rows[0]?.phase4)
+        throw new Error('logged in, but newer migrations are missing. Run: npm run db:migrate');
     } finally {
       await client.end();
     }
+    // The platform role (tenant lookup, Super Admin) must be able to log in too (ADR-0013).
+    if (!process.env.PLATFORM_DATABASE_URL) {
+      throw new Error(
+        'PLATFORM_DATABASE_URL is missing in .env. Run: npm run setup:env, then npm run db:setup',
+      );
+    }
+    const platformUrl = parseUrl('PLATFORM_DATABASE_URL', '');
+    assertLoopback(platformUrl.hostname, 'PLATFORM_DATABASE_URL');
+    const platform = new pg.Client({
+      connectionString: platformUrl.toString(),
+      connectionTimeoutMillis: TIMEOUT_MS,
+    });
+    try {
+      await platform.connect();
+    } catch (error) {
+      if (/does not exist|password authentication failed/i.test(error.message)) {
+        throw new Error(
+          `cannot log in as ${platformUrl.username} (${error.message}). Run: npm run db:setup`,
+        );
+      }
+      throw error;
+    } finally {
+      await platform.end().catch(() => {});
+    }
+    return (
+      `PostgreSQL on ${url.hostname}:${port}: login as ${url.username} and ` +
+      `${platformUrl.username} OK, tables present`
+    );
   },
 
   async redis() {

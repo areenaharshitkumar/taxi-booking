@@ -6,7 +6,7 @@ import { AppError } from '../../common/app-error';
 import type { ClientInfo } from '../../common/request-context';
 import { APP_CONFIG, type AppConfig } from '../../config/env';
 import { MailService } from '../../mail/mail.service';
-import { PrismaService } from '../../prisma/prisma.service';
+import { PlatformDb } from '../../prisma/platform-db.service';
 import { RedisService } from '../../redis/redis.module';
 import { AccessTokenService } from '../access-token.service';
 import { authEmails } from '../auth-emails';
@@ -61,11 +61,12 @@ function challengeExpired(): AppError {
 /**
  * Super Admin login (FR-AUTH-14, ADR-0006): password, then a mandatory 6-digit authenticator code.
  * No session exists until both steps succeed. TOTP is set up on the first login.
+ * Uses only the platform database role (ADR-0013): it can never read tenant users or data.
  */
 @Injectable()
 export class PlatformAuthService {
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly platformDb: PlatformDb,
     private readonly redis: RedisService,
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
@@ -82,7 +83,7 @@ export class PlatformAuthService {
     password: string,
     client: ClientInfo,
   ): Promise<{ challengeId: string; next: Challenge['next'] }> {
-    const admin = await this.prisma.platformAdmin.findUnique({
+    const admin = await this.platformDb.platformAdmin.findUnique({
       where: { email },
       select: {
         id: true,
@@ -142,7 +143,7 @@ export class PlatformAuthService {
   async startTotpSetup(challengeId: string) {
     const challenge = await this.loadChallenge(challengeId);
     if (challenge.next !== 'TOTP_SETUP') throw challengeExpired();
-    const admin = await this.prisma.platformAdmin.findUniqueOrThrow({
+    const admin = await this.platformDb.platformAdmin.findUniqueOrThrow({
       where: { id: challenge.adminId },
       select: { email: true },
     });
@@ -169,7 +170,7 @@ export class PlatformAuthService {
     );
     const encrypted = encryptSecret(challenge.pendingSecret, this.config.TOTP_ENCRYPTION_KEY);
 
-    const issued = await this.prisma.$transaction(async (tx) => {
+    const issued = await this.platformDb.$transaction(async (tx) => {
       // Only if 2-step is still off: a parallel setup cannot overwrite a secret that is already active.
       const enabled = await tx.platformAdmin.updateMany({
         where: { id: challenge.adminId, totpEnabledAt: null },
@@ -254,7 +255,7 @@ export class PlatformAuthService {
       );
     }
 
-    const issued = await this.prisma.$transaction(async (tx) => {
+    const issued = await this.platformDb.$transaction(async (tx) => {
       await tx.platformAdmin.update({
         where: { id: challenge.adminId },
         data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
@@ -310,9 +311,9 @@ export class PlatformAuthService {
 
   async logout(refreshToken: string | undefined, client: ClientInfo): Promise<void> {
     if (!refreshToken) return;
-    const found = await this.sessions.findByRefreshToken(refreshToken);
+    const found = await this.sessions.findByRefreshToken('platform', refreshToken);
     if (!found || found.subject.kind !== 'platform_admin') return;
-    if (await this.sessions.revoke(found.sessionId, 'LOGOUT')) {
+    if (await this.sessions.revoke(found.subject, found.sessionId, 'LOGOUT')) {
       await this.audit.record({
         action: 'platform.auth.logout',
         actorType: 'PLATFORM_ADMIN',
@@ -325,7 +326,7 @@ export class PlatformAuthService {
   }
 
   async profile(adminId: string) {
-    const admin = await this.prisma.platformAdmin.findUniqueOrThrow({
+    const admin = await this.platformDb.platformAdmin.findUniqueOrThrow({
       where: { id: adminId },
       select: {
         id: true,
@@ -358,7 +359,7 @@ export class PlatformAuthService {
     const hashes = await Promise.all(
       recoveryCodes.map((c) => this.passwords.hash(normalizeRecoveryCode(c))),
     );
-    await this.prisma.$transaction(async (tx) => {
+    await this.platformDb.$transaction(async (tx) => {
       const batchId = randomUUID();
       await tx.platformAdminRecoveryCode.deleteMany({ where: { platformAdminId: adminId } });
       await tx.platformAdminRecoveryCode.createMany({
@@ -404,7 +405,7 @@ export class PlatformAuthService {
    * Resets the admin's 2-step login, ends their sessions, audit-logs it and emails every Super Admin.
    */
   async breakGlassReset(email: string): Promise<{ adminId: string; notified: number }> {
-    const admin = await this.prisma.platformAdmin.findUnique({
+    const admin = await this.platformDb.platformAdmin.findUnique({
       where: { email },
       select: { id: true },
     });
@@ -418,7 +419,7 @@ export class PlatformAuthService {
       entityId: admin.id,
       changes: { via: 'server command' },
     });
-    const admins = await this.prisma.platformAdmin.findMany({
+    const admins = await this.platformDb.platformAdmin.findMany({
       where: { status: 'ACTIVE' },
       select: { email: true, name: true },
     });
@@ -449,12 +450,12 @@ export class PlatformAuthService {
   }
 
   private async clearTotp(adminId: string): Promise<void> {
-    await this.prisma.$transaction([
-      this.prisma.platformAdmin.update({
+    await this.platformDb.$transaction([
+      this.platformDb.platformAdmin.update({
         where: { id: adminId },
         data: { totpSecretEncrypted: null, totpEnabledAt: null, totpLastUsedStep: null },
       }),
-      this.prisma.platformAdminRecoveryCode.deleteMany({ where: { platformAdminId: adminId } }),
+      this.platformDb.platformAdminRecoveryCode.deleteMany({ where: { platformAdminId: adminId } }),
     ]);
   }
 
@@ -463,7 +464,7 @@ export class PlatformAuthService {
    * never be used twice (not even by a parallel request).
    */
   private async acceptTotpCode(adminId: string, code: string): Promise<boolean> {
-    const admin = await this.prisma.platformAdmin.findUnique({
+    const admin = await this.platformDb.platformAdmin.findUnique({
       where: { id: adminId },
       select: { totpSecretEncrypted: true, totpLastUsedStep: true },
     });
@@ -471,7 +472,7 @@ export class PlatformAuthService {
     const secret = decryptSecret(admin.totpSecretEncrypted, this.config.TOTP_ENCRYPTION_KEY);
     const step = verifyTotp(secret, code, Date.now());
     if (step === null) return false;
-    const updated = await this.prisma.platformAdmin.updateMany({
+    const updated = await this.platformDb.platformAdmin.updateMany({
       where: {
         id: adminId,
         OR: [{ totpLastUsedStep: null }, { totpLastUsedStep: { lt: step } }],
@@ -489,7 +490,7 @@ export class PlatformAuthService {
   ): Promise<number | null> {
     const normalized = normalizeRecoveryCode(input);
     if (!/^[a-z0-9]{10}$/.test(normalized)) return null;
-    const codes = await this.prisma.platformAdminRecoveryCode.findMany({
+    const codes = await this.platformDb.platformAdminRecoveryCode.findMany({
       where: { platformAdminId: adminId, usedAt: null },
       select: { id: true, codeHash: true },
     });
@@ -501,7 +502,7 @@ export class PlatformAuthService {
       }
     }
     if (!matchId) return null;
-    const claimed = await this.prisma.platformAdminRecoveryCode.updateMany({
+    const claimed = await this.platformDb.platformAdminRecoveryCode.updateMany({
       where: { id: matchId, usedAt: null },
       data: { usedAt: new Date() },
     });
@@ -516,7 +517,7 @@ export class PlatformAuthService {
       changes: { remaining },
       client,
     });
-    const admin = await this.prisma.platformAdmin.findUniqueOrThrow({
+    const admin = await this.platformDb.platformAdmin.findUniqueOrThrow({
       where: { id: adminId },
       select: { email: true, name: true },
     });
@@ -537,7 +538,7 @@ export class PlatformAuthService {
     password: string,
     code: string,
   ): Promise<void> {
-    const admin = await this.prisma.platformAdmin.findUniqueOrThrow({
+    const admin = await this.platformDb.platformAdmin.findUniqueOrThrow({
       where: { id: adminId },
       select: { passwordHash: true },
     });
@@ -557,7 +558,7 @@ export class PlatformAuthService {
     reason: string,
     client: ClientInfo,
   ): Promise<void> {
-    const updated = await this.prisma.platformAdmin.update({
+    const updated = await this.platformDb.platformAdmin.update({
       where: { id: adminId },
       data: { failedLoginCount: { increment: 1 } },
       select: { failedLoginCount: true },
@@ -574,7 +575,7 @@ export class PlatformAuthService {
     });
     if (updated.failedLoginCount >= LOCKOUT_THRESHOLD) {
       const lockedUntil = new Date(Date.now() + LOCKOUT_MINUTES * 60_000);
-      await this.prisma.platformAdmin.update({
+      await this.platformDb.platformAdmin.update({
         where: { id: adminId },
         data: { lockedUntil, failedLoginCount: 0 },
       });

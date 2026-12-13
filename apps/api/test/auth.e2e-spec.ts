@@ -3,6 +3,7 @@ import { AuthService } from '../src/auth/auth.service';
 import { COOKIES } from '../src/auth/cookies';
 import { sha256 } from '../src/auth/crypto';
 import { DEMO_PASSWORD, demoEmail } from '../src/seed/demo-data';
+import { runAsTenant } from '../src/tenancy/tenant-context';
 import { TenantResolverService } from '../src/tenancy/tenant-resolver.service';
 import {
   Browser,
@@ -221,16 +222,20 @@ describe('Authentication API (tenant users)', () => {
     });
 
     it('answers 404 for an unknown company and 403 TENANT_SUSPENDED for a suspended one', async () => {
-      const unknown = await Browser.open(ctx, 'nosuchcompany.localhost');
-      const notFound = await unknown
+      // Phase 4: an unknown company's address answers 404 for every route, even the CSRF token.
+      const unknown = new Browser(ctx.app, 'nosuchcompany.localhost');
+      const notFound = await unknown.get('/api/v1/auth/csrf').expect(404);
+      expect((notFound.body as Body).error.code).toBe('NOT_FOUND');
+      await unknown
         .post('/api/v1/auth/login', { email: 'a@b.test', password: DEMO_PASSWORD })
         .expect(404);
-      expect((notFound.body as Body).error.code).toBe('NOT_FOUND');
 
       await ctx.db.tenant.update({
         where: { id: ctx.seed.tenants.bareilly.id },
         data: { status: 'SUSPENDED', suspensionReason: 'test' },
       });
+      // Suspending (Phase 5) clears the tenant from the lookup cache; do the same here.
+      ctx.app.get(TenantResolverService).invalidate(ctx.seed.tenants.bareilly.id);
       const browser = await Browser.open(ctx, tenantHost('bareilly'));
       const suspended = await browser
         .post('/api/v1/auth/login', {
@@ -644,17 +649,21 @@ describe('Authentication API (tenant users)', () => {
 
   describe('invitations', () => {
     it('an invited staff member sets a password from the email link, then logs in with that role', async () => {
+      // Outside an HTTP request (like a job or the Phase 5 Super Admin flow): resolve the tenant, then run
+      // the work inside that tenant's context so TenantDb can scope it.
       const tenants = ctx.app.get(TenantResolverService);
       const fakeRequest = { hostname: tenantHost('bareilly'), get: () => undefined } as never;
-      const tenant = await tenants.requireActive(fakeRequest);
-      await ctx.app
-        .get(AuthService)
-        .invite(
-          tenant,
-          { email: 'new.staff@example.test', name: 'New Staff', roleKey: 'booking_staff' },
-          { actorType: 'USER', actorId: ctx.seed.tenants.bareilly.users.owner },
-          { ip: null, userAgent: null, requestId: null },
-        );
+      const { tenant } = await tenants.resolveRequest(fakeRequest);
+      await runAsTenant(tenant!, () =>
+        ctx.app
+          .get(AuthService)
+          .invite(
+            tenant!,
+            { email: 'new.staff@example.test', name: 'New Staff', roleKey: 'booking_staff' },
+            { actorType: 'USER', actorId: ctx.seed.tenants.bareilly.users.owner },
+            { ip: null, userAgent: null, requestId: null },
+          ),
+      );
       const invite = ctx.mail.to('new.staff@example.test').at(-1)!;
       expect(invite.text).toMatch(/expires in 72 hours/);
 

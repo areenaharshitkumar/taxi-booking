@@ -20,6 +20,7 @@ export function applyTestEnv(): void {
     process.env[name] = url.toString();
   };
   toTestDb('DATABASE_URL');
+  toTestDb('PLATFORM_DATABASE_URL');
   toTestDb('MIGRATION_DATABASE_URL');
 
   const redis = new URL(process.env.REDIS_URL ?? 'redis://127.0.0.1:6379');
@@ -31,6 +32,8 @@ export function applyTestEnv(): void {
   process.env.COOKIE_SECURE = 'false';
   process.env.SWAGGER_ENABLED = 'true';
   process.env.TENANT_BASE_DOMAIN = 'localhost';
+  process.env.PLATFORM_ADMIN_HOST = 'admin.localhost';
+  process.env.API_HOSTS = 'localhost,127.0.0.1';
   process.env.JWT_ACCESS_SECRET ??= 'test-only-jwt-secret-0123456789abcdef0123456789';
   process.env.TOTP_ENCRYPTION_KEY ??= '0'.repeat(64);
 }

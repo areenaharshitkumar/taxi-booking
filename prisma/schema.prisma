@@ -1,4 +1,5 @@
-// TaxiPlatform database schema (Phase 3: platform, identity & access, sessions, audit).
+// TaxiPlatform database schema (Phase 3: platform, identity & access, sessions, audit;
+// Phase 4: tenant settings, feature flags, Row Level Security - see ADR-0013).
 // Source of truth for the design: docs/05-DB-SCHEMA-PROPOSAL.md. Later phases add tables via new migrations.
 //
 // Conventions (05 §1):
@@ -7,7 +8,8 @@
 //   - every tenant-owned table has tenant_id and UNIQUE (tenant_id, id); children use composite FKs,
 //     so the database itself refuses a row that points into another tenant
 //   - timestamps are timestamptz (UTC)
-//   - CHECK constraints, grants and other things Prisma cannot express live as raw SQL in the migrations
+//   - CHECK constraints, grants, RLS policies, triggers and other things Prisma cannot express live as raw SQL
+//     in the migrations. Every tenant table has FORCE ROW LEVEL SECURITY (see prisma/migrations/*_tenant_isolation)
 
 generator client {
   provider        = "prisma-client"
@@ -53,6 +55,14 @@ enum AuthTokenPurpose {
   @@map("auth_token_purpose")
 }
 
+enum RoundingMode {
+  NONE
+  NEAREST_1_HALF_UP
+  NEAREST_10_HALF_UP
+
+  @@map("rounding_mode")
+}
+
 enum ActorType {
   USER
   PLATFORM_ADMIN
@@ -64,7 +74,7 @@ enum ActorType {
 
 // ---------------------------------------------------------------- platform & tenants
 
-/// A taxi company using the platform. Platform table (no RLS).
+/// A taxi company using the platform. Platform table: RLS lets taxi_app read only its own row.
 model Tenant {
   id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   slug             String       @unique
@@ -75,14 +85,17 @@ model Tenant {
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  domains      TenantDomain[]
-  users        User[]
-  roles        Role[]
-  sessions     AuthSession[]
-  authTokens   AuthToken[]
-  auditLogs    AuditLog[]
-  rolePerms    RolePermission[]
-  userRoles    UserRole[]
+  domains          TenantDomain[]
+  users            User[]
+  roles            Role[]
+  sessions         AuthSession[]
+  authTokens       AuthToken[]
+  auditLogs        AuditLog[]
+  rolePerms        RolePermission[]
+  userRoles        UserRole[]
+  refreshTokens    RefreshToken[]
+  settings         TenantSettings?
+  featureOverrides TenantFeatureOverride[]
 
   @@map("tenants")
 }
@@ -249,18 +262,18 @@ model UserRole {
 
 /// One login on one device. Exactly one of user_id / platform_admin_id is set (CHECK in SQL).
 model AuthSession {
-  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId        String?   @map("tenant_id") @db.Uuid
-  userId          String?   @map("user_id") @db.Uuid
-  platformAdminId String?   @map("platform_admin_id") @db.Uuid
-  ip              String?   @db.Inet
-  userAgent       String?   @map("user_agent")
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  lastSeenAt      DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String?   @map("tenant_id") @db.Uuid
+  userId            String?   @map("user_id") @db.Uuid
+  platformAdminId   String?   @map("platform_admin_id") @db.Uuid
+  ip                String?   @db.Inet
+  userAgent         String?   @map("user_agent")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt        DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
   /// Hard end of the session regardless of refreshes (used for Super Admin sessions).
   absoluteExpiresAt DateTime? @map("absolute_expires_at") @db.Timestamptz(6)
-  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
-  revokeReason    String?   @map("revoke_reason")
+  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokeReason      String?   @map("revoke_reason")
 
   tenant        Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   user          User?          @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Cascade)
@@ -273,8 +286,10 @@ model AuthSession {
 }
 
 /// Rotating refresh tokens. Only the SHA-256 hash of the random token is stored.
+/// tenant_id is copied from the session by a trigger (NULL for Super Admin sessions); never set by the app.
 model RefreshToken {
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String?   @map("tenant_id") @db.Uuid
   sessionId    String    @map("session_id") @db.Uuid
   tokenHash    String    @unique @map("token_hash")
   expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
@@ -283,8 +298,10 @@ model RefreshToken {
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   session AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  tenant  Tenant?     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([sessionId])
+  @@index([tenantId])
   @@map("refresh_tokens")
 }
 
@@ -331,4 +348,68 @@ model AuditLog {
   @@index([tenantId, entityType, entityId])
   @@index([action, createdAt(sort: Desc)])
   @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------- tenant settings & feature flags (Phase 4)
+
+/// Booking settings, branding and website contact details of one tenant (05 §3.1, ADR-0013).
+/// Settings used only by later phases (driver contact visibility, grace period, ...) are added by those phases.
+model TenantSettings {
+  tenantId                String       @id @map("tenant_id") @db.Uuid
+  /// Advance payment percent of the quoted total (0-100). Money-related: numeric, never a float.
+  advancePercent          Decimal      @default(20.00) @map("advance_percent") @db.Decimal(5, 2)
+  payLaterEnabled         Boolean      @default(false) @map("pay_later_enabled")
+  quoteValidityHours      Int          @default(48) @map("quote_validity_hours")
+  minLeadTimeMinutes      Int          @default(120) @map("min_lead_time_minutes")
+  assignmentBufferMinutes Int          @default(60) @map("assignment_buffer_minutes")
+  roundingMode            RoundingMode @default(NEAREST_1_HALF_UP) @map("rounding_mode")
+  timezone                String       @default("Asia/Kolkata")
+  locale                  String       @default("en-IN")
+  /// Branding: "#RRGGBB" colours (NULL = the website theme default) and a short tagline. Logo: Phase 6.
+  brandPrimaryColor       String?      @map("brand_primary_color")
+  brandAccentColor        String?      @map("brand_accent_color")
+  tagline                 String?
+  /// Public contact details shown on the tenant website.
+  contactPhone            String?      @map("contact_phone")
+  contactEmail            String?      @map("contact_email")
+  contactAddress          String?      @map("contact_address")
+  createdAt               DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@map("tenant_settings")
+}
+
+/// Platform-wide on/off switch per capability (all OFF until the owner says "ENABLE <service>").
+/// Platform table: taxi_app may only read it.
+model PlatformFeatureFlag {
+  key         String   @id
+  enabled     Boolean  @default(false)
+  description String
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  overrides TenantFeatureOverride[]
+
+  @@map("platform_feature_flags")
+}
+
+/// Per-tenant exception to a platform switch (set by the Super Admin, Phase 5; tenants can only read it).
+model TenantFeatureOverride {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  key        String
+  /// NULL = follow the platform switch; false = off for this tenant; true = on (only if the platform switch is on).
+  enabled    Boolean?
+  limitValue Int?     @map("limit_value")
+  reason     String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  flag   PlatformFeatureFlag @relation(fields: [key], references: [key], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, key])
+  @@map("tenant_feature_overrides")
 }

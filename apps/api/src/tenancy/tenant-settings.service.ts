@@ -1,0 +1,229 @@
+import { Injectable } from '@nestjs/common';
+import type { FeatureFlagKey, RoundingModeKey, TenantPublicProfile } from '@taxi/shared';
+import { type AuditAction, AuditService } from '../audit/audit.service';
+import type { UserPrincipal } from '../auth/principal';
+import { AppError } from '../common/app-error';
+import type { ClientInfo } from '../common/request-context';
+import { Prisma, type TenantSettings } from '../generated/prisma/client';
+import type { Db } from '../prisma/prisma.service';
+import { FeatureFlagsService } from './feature-flags.service';
+import type { ResolvedTenant } from './tenant-context';
+import { TenantDb } from './tenant-db.service';
+
+export interface BookingSettingsInput {
+  /** Decimal as a string, e.g. "20.00" (money-related values are never JS floats). */
+  advancePercent?: string;
+  payLaterEnabled?: boolean;
+  quoteValidityHours?: number;
+  minLeadTimeMinutes?: number;
+  assignmentBufferMinutes?: number;
+  roundingMode?: RoundingModeKey;
+}
+
+export interface BrandingInput {
+  primaryColor?: string | null;
+  accentColor?: string | null;
+  tagline?: string | null;
+}
+
+export interface WebsiteInput {
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  contactAddress?: string | null;
+}
+
+export interface TenantSettingsView {
+  booking: {
+    advancePercent: string;
+    payLaterEnabled: boolean;
+    quoteValidityHours: number;
+    minLeadTimeMinutes: number;
+    assignmentBufferMinutes: number;
+    roundingMode: RoundingModeKey;
+  };
+  branding: TenantPublicProfile['branding'];
+  contact: TenantPublicProfile['contact'];
+  locale: string;
+  timezone: string;
+  features: Record<FeatureFlagKey, boolean>;
+  updatedAt: string;
+}
+
+type SettingsData = Prisma.TenantSettingsUncheckedUpdateInput;
+
+/** Comparable, JSON-safe form of a stored value (Decimal → "20.00"). */
+function plain(value: unknown): unknown {
+  return Prisma.Decimal.isDecimal(value) ? value.toFixed(2) : value;
+}
+
+/**
+ * Settings, branding and website contact details of the CURRENT tenant (05 §3.1, ADR-0013).
+ * There is no tenant id parameter anywhere: everything goes through TenantDb, i.e. the tenant of the request.
+ */
+@Injectable()
+export class TenantSettingsService {
+  constructor(
+    private readonly db: TenantDb,
+    private readonly features: FeatureFlagsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async publicProfile(tenant: ResolvedTenant): Promise<TenantPublicProfile> {
+    const [settings, features] = await Promise.all([this.load(), this.features.forCurrentTenant()]);
+    return {
+      slug: tenant.slug,
+      name: tenant.displayName,
+      branding: this.branding(settings),
+      contact: this.contact(settings),
+      locale: settings.locale,
+      timezone: settings.timezone,
+      features,
+    };
+  }
+
+  async view(): Promise<TenantSettingsView> {
+    const [settings, features] = await Promise.all([this.load(), this.features.forCurrentTenant()]);
+    return this.toView(settings, features);
+  }
+
+  updateBooking(principal: UserPrincipal, input: BookingSettingsInput, client: ClientInfo) {
+    const data: SettingsData = {};
+    if (input.advancePercent !== undefined)
+      data.advancePercent = new Prisma.Decimal(input.advancePercent);
+    if (input.payLaterEnabled !== undefined) data.payLaterEnabled = input.payLaterEnabled;
+    if (input.quoteValidityHours !== undefined) data.quoteValidityHours = input.quoteValidityHours;
+    if (input.minLeadTimeMinutes !== undefined) data.minLeadTimeMinutes = input.minLeadTimeMinutes;
+    if (input.assignmentBufferMinutes !== undefined)
+      data.assignmentBufferMinutes = input.assignmentBufferMinutes;
+    if (input.roundingMode !== undefined) data.roundingMode = input.roundingMode;
+    return this.update(principal, data, 'tenant.settings.updated', client);
+  }
+
+  updateBranding(principal: UserPrincipal, input: BrandingInput, client: ClientInfo) {
+    const data: SettingsData = {};
+    if (input.primaryColor !== undefined) data.brandPrimaryColor = input.primaryColor;
+    if (input.accentColor !== undefined) data.brandAccentColor = input.accentColor;
+    if (input.tagline !== undefined) data.tagline = input.tagline;
+    return this.update(principal, data, 'tenant.branding.updated', client);
+  }
+
+  updateWebsite(principal: UserPrincipal, input: WebsiteInput, client: ClientInfo) {
+    const data: SettingsData = {};
+    if (input.contactPhone !== undefined) data.contactPhone = input.contactPhone;
+    if (input.contactEmail !== undefined) data.contactEmail = input.contactEmail;
+    if (input.contactAddress !== undefined) data.contactAddress = input.contactAddress;
+    return this.update(principal, data, 'tenant.website.updated', client);
+  }
+
+  // ------------------------------------------------------------------ domains
+
+  listDomains() {
+    const tenantId = this.db.tenantId();
+    return this.db.transaction((tx) =>
+      tx.tenantDomain.findMany({
+        where: { tenantId },
+        select: domainFields,
+        orderBy: [{ isPrimary: 'desc' }, { host: 'asc' }],
+      }),
+    );
+  }
+
+  /** One domain of the current tenant. Another tenant's domain id → 404 (never reveals it exists). */
+  async getDomain(id: string) {
+    const tenantId = this.db.tenantId();
+    const domain = await this.db.transaction((tx) =>
+      tx.tenantDomain.findFirst({ where: { id, tenantId }, select: domainFields }),
+    );
+    if (!domain) throw AppError.notFound();
+    return domain;
+  }
+
+  // ------------------------------------------------------------------ helpers
+
+  private async update(
+    principal: UserPrincipal,
+    data: SettingsData,
+    action: AuditAction,
+    client: ClientInfo,
+  ): Promise<TenantSettingsView> {
+    const tenantId = this.db.tenantId();
+    // AccessGuard already ensured the token's tenant is the request's tenant; this is a second check.
+    if (principal.tenantId !== tenantId) throw AppError.notFound();
+    const updated = await this.db.transaction(async (tx) => {
+      const before = await this.ensure(tx, tenantId);
+      const after = await tx.tenantSettings.update({ where: { tenantId }, data });
+      const changes: Record<string, { from: unknown; to: unknown }> = {};
+      for (const field of Object.keys(data) as (keyof TenantSettings)[]) {
+        const from = plain(before[field]);
+        const to = plain(after[field]);
+        if (from !== to) changes[field] = { from, to };
+      }
+      if (Object.keys(changes).length > 0) {
+        await this.audit.record(
+          {
+            action,
+            tenantId,
+            actorType: 'USER',
+            actorId: principal.userId,
+            entityType: 'tenant_settings',
+            entityId: tenantId,
+            changes: changes as Prisma.InputJsonValue,
+            client,
+          },
+          tx,
+        );
+      }
+      return after;
+    });
+    return this.toView(updated, await this.features.forCurrentTenant());
+  }
+
+  private load(): Promise<TenantSettings> {
+    const tenantId = this.db.tenantId();
+    return this.db.transaction((tx) => this.ensure(tx, tenantId));
+  }
+
+  /** The tenant's settings row, created with the defaults if it does not exist yet. */
+  private ensure(tx: Db, tenantId: string): Promise<TenantSettings> {
+    return tx.tenantSettings.upsert({ where: { tenantId }, create: { tenantId }, update: {} });
+  }
+
+  private branding(s: TenantSettings): TenantPublicProfile['branding'] {
+    return {
+      primaryColor: s.brandPrimaryColor,
+      accentColor: s.brandAccentColor,
+      tagline: s.tagline,
+    };
+  }
+
+  private contact(s: TenantSettings): TenantPublicProfile['contact'] {
+    return { phone: s.contactPhone, email: s.contactEmail, address: s.contactAddress };
+  }
+
+  private toView(s: TenantSettings, features: Record<FeatureFlagKey, boolean>): TenantSettingsView {
+    return {
+      booking: {
+        advancePercent: s.advancePercent.toFixed(2),
+        payLaterEnabled: s.payLaterEnabled,
+        quoteValidityHours: s.quoteValidityHours,
+        minLeadTimeMinutes: s.minLeadTimeMinutes,
+        assignmentBufferMinutes: s.assignmentBufferMinutes,
+        roundingMode: s.roundingMode,
+      },
+      branding: this.branding(s),
+      contact: this.contact(s),
+      locale: s.locale,
+      timezone: s.timezone,
+      features,
+      updatedAt: s.updatedAt.toISOString(),
+    };
+  }
+}
+
+const domainFields = {
+  id: true,
+  host: true,
+  type: true,
+  isPrimary: true,
+  verifiedAt: true,
+} as const;

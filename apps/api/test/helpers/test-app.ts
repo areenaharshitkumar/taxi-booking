@@ -12,6 +12,7 @@ import type { PrismaClient } from '../../src/generated/prisma/client';
 import { MAIL_SENDER, type MailMessage, type MailSender } from '../../src/mail/mail.service';
 import { createPrismaClient } from '../../src/prisma/prisma.service';
 import { RedisService } from '../../src/redis/redis.module';
+import { TenantResolverService } from '../../src/tenancy/tenant-resolver.service';
 import {
   DEMO_PASSWORD,
   type DemoTenantSlug,
@@ -92,11 +93,16 @@ export async function createTestApp(options: { controllers?: Type[] } = {}): Pro
   return context;
 }
 
-/** Empties every data table and the test Redis database, then inserts the demo data again. */
+/**
+ * Empties every data table and the test Redis database, then inserts the demo data again.
+ * The tenants get NEW ids, so the app's tenant lookup cache is cleared too (in real life tenants are never
+ * deleted: their foreign keys are ON DELETE RESTRICT).
+ */
 export async function resetData(
-  context: Pick<TestContext, 'db' | 'redis' | 'mail'>,
+  context: Pick<TestContext, 'app' | 'db' | 'redis' | 'mail'>,
 ): Promise<SeededData> {
-  const { db, redis, mail } = context;
+  const { app, db, redis, mail } = context;
+  app.get(TenantResolverService).invalidate();
   const tables = await db.$queryRaw<{ tablename: string }[]>`
     SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
   const toTruncate = tables.map((t) => t.tablename).filter((name) => !KEEP_TABLES.has(name));

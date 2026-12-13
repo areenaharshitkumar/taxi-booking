@@ -2,7 +2,9 @@ import { Global, Injectable, Module } from '@nestjs/common';
 import type { ClientInfo } from '../common/request-context';
 import type { ActorType } from '../generated/prisma/enums';
 import type { Prisma } from '../generated/prisma/client';
-import { type Db, PrismaService } from '../prisma/prisma.service';
+import { PlatformDb } from '../prisma/platform-db.service';
+import type { Db } from '../prisma/prisma.service';
+import { TenantDb } from '../tenancy/tenant-db.service';
 
 /** Audit actions written by the auth modules (07 §14). Later phases add their own. */
 export type AuditAction =
@@ -30,7 +32,10 @@ export type AuditAction =
   | 'platform.totp.reset'
   | 'platform.totp.break_glass_reset'
   | 'platform.recovery_code.used'
-  | 'platform.recovery_codes.regenerated';
+  | 'platform.recovery_codes.regenerated'
+  | 'tenant.settings.updated'
+  | 'tenant.branding.updated'
+  | 'tenant.website.updated';
 
 export interface AuditEntry {
   action: AuditAction;
@@ -44,13 +49,33 @@ export interface AuditEntry {
   client?: ClientInfo;
 }
 
-/** Append-only audit log. The database role cannot update or delete these rows. */
+/**
+ * Append-only audit log. The database roles cannot update or delete these rows.
+ * Tenant entries are written through TenantDb (RLS: only the current tenant), platform entries
+ * (no tenantId) through PlatformDb (RLS: only rows without a tenant).
+ */
 @Injectable()
 export class AuditService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly tenantDb: TenantDb,
+    private readonly platformDb: PlatformDb,
+  ) {}
 
   /** Pass a transaction client to write the entry atomically with the change it describes. */
-  async record(entry: AuditEntry, db: Db = this.prisma): Promise<void> {
+  async record(entry: AuditEntry, db?: Db): Promise<void> {
+    if (db) return this.write(entry, db);
+    if (entry.tenantId) {
+      // RLS would refuse an entry for another tenant anyway; this gives a clearer error.
+      if (entry.tenantId !== this.tenantDb.tenantId()) {
+        throw new Error('Audit entry tenant does not match the current tenant context');
+      }
+      await this.tenantDb.transaction((tx) => this.write(entry, tx));
+      return;
+    }
+    await this.write(entry, this.platformDb);
+  }
+
+  private async write(entry: AuditEntry, db: Db): Promise<void> {
     await db.auditLog.create({
       data: {
         action: entry.action,

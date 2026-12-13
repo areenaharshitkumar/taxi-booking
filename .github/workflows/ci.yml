@@ -47,9 +47,11 @@ jobs:
         run: |
           app_pw=$(openssl rand -hex 16)
           migrator_pw=$(openssl rand -hex 16)
+          platform_pw=$(openssl rand -hex 16)
           {
             echo "POSTGRES_SUPERUSER_PASSWORD=postgres"
             echo "DATABASE_URL=postgresql://taxi_app:${app_pw}@127.0.0.1:5432/taxi_dev"
+            echo "PLATFORM_DATABASE_URL=postgresql://taxi_platform:${platform_pw}@127.0.0.1:5432/taxi_dev"
             echo "MIGRATION_DATABASE_URL=postgresql://taxi_migrator:${migrator_pw}@127.0.0.1:5432/taxi_dev"
             echo "REDIS_URL=redis://127.0.0.1:6379"
             echo "JWT_ACCESS_SECRET=$(openssl rand -hex 32)"

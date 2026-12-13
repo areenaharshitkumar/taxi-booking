@@ -46,6 +46,7 @@ describe('PasswordService', () => {
     loadConfig({
       NODE_ENV: 'test',
       DATABASE_URL: 'postgresql://u:p@127.0.0.1/db',
+      PLATFORM_DATABASE_URL: 'postgresql://u:p@127.0.0.1/db',
       REDIS_URL: 'redis://127.0.0.1:6379/1',
       JWT_ACCESS_SECRET: 'x'.repeat(40),
       TOTP_ENCRYPTION_KEY: 'ab'.repeat(32),

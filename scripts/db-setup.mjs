@@ -1,8 +1,10 @@
-// Creates the local databases and the two database roles the app uses.
-// Safe to run again: existing roles get their password re-synced from .env, existing databases are kept.
+// Creates the local databases and the three database roles the app uses (ADR-0013).
+// Safe to run again: existing roles get their password and options re-synced from .env, existing databases are kept.
 //
-//   taxi_migrator  owns the tables and runs migrations (no superuser, cannot create databases)
-//   taxi_app       used by the running API (no superuser, no BYPASSRLS, cannot change tables)
+//   taxi_migrator  owns the tables and runs migrations (no superuser, cannot create databases). BYPASSRLS:
+//                  as table owner it could switch RLS off anyway; the running API never uses this role.
+//   taxi_app       used by the API for tenant data (no superuser, NO BYPASSRLS, cannot change tables)
+//   taxi_platform  used by the API for platform data only: tenant lookup, Super Admin (NO BYPASSRLS)
 //
 // Databases (all owned by taxi_migrator):
 //   <dev db from DATABASE_URL>   e.g. taxi_dev    - your local data
@@ -54,10 +56,24 @@ function readDbUrl(name) {
 
 const app = readDbUrl('DATABASE_URL');
 const migrator = readDbUrl('MIGRATION_DATABASE_URL');
-if (app.database !== migrator.database) {
-  fail('DATABASE_URL and MIGRATION_DATABASE_URL must point to the same database');
+const platform = readDbUrl('PLATFORM_DATABASE_URL');
+if (app.database !== migrator.database || platform.database !== migrator.database) {
+  fail(
+    'DATABASE_URL, PLATFORM_DATABASE_URL and MIGRATION_DATABASE_URL must point to the same database',
+  );
 }
-if (app.user === migrator.user) fail('the app and migrator roles must be different users');
+if (new Set([app.user, migrator.user, platform.user]).size !== 3) {
+  fail('the app, platform and migrator roles must be three different users');
+}
+// Migrations grant rights to these role names, so they are fixed.
+for (const [role, expected] of [
+  [app, 'taxi_app'],
+  [platform, 'taxi_platform'],
+  [migrator, 'taxi_migrator'],
+]) {
+  if (role.user !== expected)
+    fail(`the database user must be "${expected}" (found "${role.user}")`);
+}
 const superPassword = process.env.POSTGRES_SUPERUSER_PASSWORD;
 if (!superPassword || superPassword === 'CHANGE_ME') {
   fail('POSTGRES_SUPERUSER_PASSWORD is not set in .env');
@@ -85,10 +101,11 @@ const root = await connect('postgres').catch((error) =>
 
 try {
   // ---- Roles ----
-  for (const role of [migrator, app]) {
+  for (const role of [migrator, app, platform]) {
     const exists = await root.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role.user]);
+    const bypass = role === migrator ? 'BYPASSRLS' : 'NOBYPASSRLS';
     const options =
-      'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS ' +
+      `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION ${bypass} ` +
       `PASSWORD ${root.escapeLiteral(role.password)}`;
     await root.query(
       exists.rowCount === 0
@@ -108,15 +125,16 @@ try {
     } else {
       await root.query(`ALTER DATABASE ${database} OWNER TO ${migrator.user}`);
     }
-    // Nobody but the two roles may connect; the app role may not create schemas.
+    // Nobody but the three roles may connect; the app and platform roles may not create schemas.
     await root.query(`REVOKE ALL ON DATABASE ${database} FROM PUBLIC`);
     await root.query(`GRANT CONNECT, TEMPORARY ON DATABASE ${database} TO ${app.user}`);
+    await root.query(`GRANT CONNECT ON DATABASE ${database} TO ${platform.user}`);
 
     const db = await connect(database);
     try {
       await db.query(`ALTER SCHEMA public OWNER TO ${migrator.user}`);
       await db.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
-      await db.query(`GRANT USAGE ON SCHEMA public TO ${app.user}`);
+      await db.query(`GRANT USAGE ON SCHEMA public TO ${app.user}, ${platform.user}`);
     } finally {
       await db.end();
     }

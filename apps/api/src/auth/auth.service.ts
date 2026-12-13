@@ -7,8 +7,9 @@ import { APP_CONFIG, type AppConfig, webUrlForHost } from '../config/env';
 import { Prisma } from '../generated/prisma/client';
 import type { AuthTokenPurpose } from '../generated/prisma/enums';
 import { MailService } from '../mail/mail.service';
-import { type Db, PrismaService } from '../prisma/prisma.service';
-import type { ResolvedTenant } from '../tenancy/tenant-resolver.service';
+import type { Db } from '../prisma/prisma.service';
+import type { ResolvedTenant } from '../tenancy/tenant-context';
+import { TenantDb } from '../tenancy/tenant-db.service';
 import { AccessTokenService } from './access-token.service';
 import { authEmails } from './auth-emails';
 import { generateToken, sha256 } from './crypto';
@@ -57,12 +58,13 @@ function isUniqueViolation(error: unknown): boolean {
 
 /**
  * Login and account flows for tenant users (owner, staff, drivers, customers).
- * Every query is filtered by the tenant id resolved on the server; Phase 4 adds RLS underneath.
+ * Every query runs through TenantDb (RLS: only the current request's tenant) and is also filtered by the
+ * tenant id resolved on the server (defence in depth, ADR-0013).
  */
 @Injectable()
 export class AuthService {
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly db: TenantDb,
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
     private readonly tokens: AccessTokenService,
@@ -80,10 +82,12 @@ export class AuthService {
     password: string,
     client: ClientInfo,
   ): Promise<LoginResult> {
-    const user = await this.prisma.user.findFirst({
-      where: { tenantId: tenant.id, email, deletedAt: null },
-      select: { id: true, passwordHash: true, status: true, lockedUntil: true },
-    });
+    const user = await this.db.transaction((tx) =>
+      tx.user.findFirst({
+        where: { tenantId: tenant.id, email, deletedAt: null },
+        select: { id: true, passwordHash: true, status: true, lockedUntil: true },
+      }),
+    );
     const failed = (reason: string, userId: string | null = null) =>
       this.audit.record({
         action: 'auth.login.failed',
@@ -114,7 +118,7 @@ export class AuthService {
       throw invalidCredentials();
     }
 
-    const issued = await this.prisma.$transaction(async (tx) => {
+    const issued = await this.db.transaction(async (tx) => {
       await tx.user.update({
         where: { id: user.id },
         data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
@@ -152,11 +156,13 @@ export class AuthService {
     userId: string,
     client: ClientInfo,
   ): Promise<void> {
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: { failedLoginCount: { increment: 1 } },
-      select: { failedLoginCount: true },
-    });
+    const updated = await this.db.transaction((tx) =>
+      tx.user.update({
+        where: { id: userId },
+        data: { failedLoginCount: { increment: 1 } },
+        select: { failedLoginCount: true },
+      }),
+    );
     await this.audit.record({
       action: 'auth.login.failed',
       tenantId,
@@ -169,10 +175,12 @@ export class AuthService {
     });
     if (updated.failedLoginCount >= LOCKOUT_THRESHOLD) {
       const lockedUntil = new Date(Date.now() + LOCKOUT_MINUTES * 60_000);
-      await this.prisma.user.update({
-        where: { id: userId },
-        data: { lockedUntil, failedLoginCount: 0 },
-      });
+      await this.db.transaction((tx) =>
+        tx.user.update({
+          where: { id: userId },
+          data: { lockedUntil, failedLoginCount: 0 },
+        }),
+      );
       await this.audit.record({
         action: 'auth.lockout',
         tenantId,
@@ -234,9 +242,9 @@ export class AuthService {
     client: ClientInfo,
   ): Promise<void> {
     if (!refreshToken) return;
-    const found = await this.sessions.findByRefreshToken(refreshToken);
+    const found = await this.sessions.findByRefreshToken('tenant', refreshToken);
     if (!found || found.subject.kind !== 'user' || found.subject.tenantId !== tenant.id) return;
-    if (await this.sessions.revoke(found.sessionId, 'LOGOUT')) {
+    if (await this.sessions.revoke(found.subject, found.sessionId, 'LOGOUT')) {
       await this.audit.record({
         action: 'auth.logout',
         tenantId: tenant.id,
@@ -278,17 +286,24 @@ export class AuthService {
     sessionId: string,
     client: ClientInfo,
   ): Promise<void> {
-    const session = await this.prisma.authSession.findFirst({
-      where: {
-        id: sessionId,
-        tenantId: principal.tenantId,
-        userId: principal.userId,
-        revokedAt: null,
-      },
-      select: { id: true },
-    });
+    const subject = {
+      kind: 'user',
+      tenantId: principal.tenantId,
+      userId: principal.userId,
+    } as const;
+    const session = await this.db.transaction((tx) =>
+      tx.authSession.findFirst({
+        where: {
+          id: sessionId,
+          tenantId: subject.tenantId,
+          userId: subject.userId,
+          revokedAt: null,
+        },
+        select: { id: true },
+      }),
+    );
     if (!session) throw AppError.notFound();
-    await this.sessions.revoke(session.id, 'USER_REVOKED');
+    await this.sessions.revoke(subject, session.id, 'USER_REVOKED');
     await this.audit.record({
       action: 'auth.session.revoked',
       tenantId: principal.tenantId,
@@ -301,10 +316,12 @@ export class AuthService {
   }
 
   async profile(tenant: ResolvedTenant, userId: string): Promise<Profile> {
-    const user = await this.prisma.user.findFirst({
-      where: { id: userId, tenantId: tenant.id, deletedAt: null },
-      select: { id: true, name: true, email: true, mobile: true, emailVerifiedAt: true },
-    });
+    const user = await this.db.transaction((tx) =>
+      tx.user.findFirst({
+        where: { id: userId, tenantId: tenant.id, deletedAt: null },
+        select: { id: true, name: true, email: true, mobile: true, emailVerifiedAt: true },
+      }),
+    );
     if (!user) throw AppError.unauthenticated();
     const [roles, permissions] = await Promise.all([
       this.roles.rolesOf(tenant.id, userId),
@@ -336,16 +353,13 @@ export class AuthService {
     client: ClientInfo,
   ): Promise<void> {
     this.passwords.assertAcceptable(input.password, { email: input.email });
-    const existing = await this.prisma.user.findFirst({
-      where: { tenantId: tenant.id, email: input.email, deletedAt: null },
-      select: { id: true, name: true },
-    });
+    const existing = await this.findUserByEmail(tenant.id, input.email);
     if (existing) return this.notifyExistingAccount(tenant, existing, input.email, client);
 
     const passwordHash = await this.passwords.hash(input.password);
     let created: { userId: string; token: string };
     try {
-      created = await this.prisma.$transaction(async (tx) => {
+      created = await this.db.transaction(async (tx) => {
         const user = await tx.user.create({
           data: {
             tenantId: tenant.id,
@@ -382,10 +396,7 @@ export class AuthService {
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       // Registered at the same moment by a parallel request: behave as "already exists".
-      const raced = await this.prisma.user.findFirst({
-        where: { tenantId: tenant.id, email: input.email, deletedAt: null },
-        select: { id: true, name: true },
-      });
+      const raced = await this.findUserByEmail(tenant.id, input.email);
       if (raced) return this.notifyExistingAccount(tenant, raced, input.email, client);
       throw error;
     }
@@ -428,7 +439,7 @@ export class AuthService {
   }
 
   async verifyEmail(tenant: ResolvedTenant, rawToken: string, client: ClientInfo): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+    await this.db.transaction(async (tx) => {
       const token = await this.consumeToken(tx, tenant.id, 'VERIFY_EMAIL', rawToken);
       await tx.user.update({ where: { id: token.userId }, data: { emailVerifiedAt: new Date() } });
       await this.audit.record(
@@ -452,18 +463,20 @@ export class AuthService {
     email: string,
     client: ClientInfo,
   ): Promise<void> {
-    const user = await this.prisma.user.findFirst({
-      where: {
-        tenantId: tenant.id,
-        email,
-        deletedAt: null,
-        status: 'ACTIVE',
-        emailVerifiedAt: null,
-      },
-      select: { id: true, name: true },
-    });
+    const user = await this.db.transaction((tx) =>
+      tx.user.findFirst({
+        where: {
+          tenantId: tenant.id,
+          email,
+          deletedAt: null,
+          status: 'ACTIVE',
+          emailVerifiedAt: null,
+        },
+        select: { id: true, name: true },
+      }),
+    );
     if (!user) return;
-    const token = await this.prisma.$transaction((tx) =>
+    const token = await this.db.transaction((tx) =>
       this.createToken(tx, tenant.id, user.id, 'VERIFY_EMAIL', VERIFY_TOKEN_HOURS * 60),
     );
     void this.mail.sendAndLogFailure(
@@ -482,12 +495,14 @@ export class AuthService {
 
   /** FR-AUTH-05: always the same answer; a link is emailed only if an active account exists. */
   async forgotPassword(tenant: ResolvedTenant, email: string, client: ClientInfo): Promise<void> {
-    const user = await this.prisma.user.findFirst({
-      where: { tenantId: tenant.id, email, deletedAt: null, status: 'ACTIVE' },
-      select: { id: true, name: true },
-    });
+    const user = await this.db.transaction((tx) =>
+      tx.user.findFirst({
+        where: { tenantId: tenant.id, email, deletedAt: null, status: 'ACTIVE' },
+        select: { id: true, name: true },
+      }),
+    );
     if (!user) return;
-    const token = await this.prisma.$transaction(async (tx) => {
+    const token = await this.db.transaction(async (tx) => {
       const raw = await this.createToken(
         tx,
         tenant.id,
@@ -529,16 +544,18 @@ export class AuthService {
     client: ClientInfo,
   ): Promise<void> {
     const pending = await this.findValidToken(tenant.id, 'RESET_PASSWORD', rawToken);
-    const user = await this.prisma.user.findFirst({
-      where: { id: pending.userId, tenantId: tenant.id, deletedAt: null, status: 'ACTIVE' },
-      select: { id: true, email: true, name: true },
-    });
+    const user = await this.db.transaction((tx) =>
+      tx.user.findFirst({
+        where: { id: pending.userId, tenantId: tenant.id, deletedAt: null, status: 'ACTIVE' },
+        select: { id: true, email: true, name: true },
+      }),
+    );
     if (!user) throw invalidToken();
     // Check the password before using up the link, so a weak password does not burn it.
     this.passwords.assertAcceptable(password, { email: user.email });
     const passwordHash = await this.passwords.hash(password);
 
-    await this.prisma.$transaction(async (tx) => {
+    await this.db.transaction(async (tx) => {
       await this.consumeToken(tx, tenant.id, 'RESET_PASSWORD', rawToken);
       await tx.user.update({
         where: { id: user.id },
@@ -579,7 +596,7 @@ export class AuthService {
     invitedBy: { actorType: 'USER' | 'PLATFORM_ADMIN'; actorId: string },
     client: ClientInfo,
   ): Promise<{ userId: string }> {
-    const result = await this.prisma.$transaction(async (tx) => {
+    const result = await this.db.transaction(async (tx) => {
       const existing = await tx.user.findFirst({
         where: { tenantId: tenant.id, email: input.email, deletedAt: null },
         select: { id: true, status: true },
@@ -640,14 +657,16 @@ export class AuthService {
     client: ClientInfo,
   ): Promise<void> {
     const pending = await this.findValidToken(tenant.id, 'INVITE', rawToken);
-    const user = await this.prisma.user.findFirst({
-      where: { id: pending.userId, tenantId: tenant.id, deletedAt: null, status: 'INVITED' },
-      select: { id: true, email: true },
-    });
+    const user = await this.db.transaction((tx) =>
+      tx.user.findFirst({
+        where: { id: pending.userId, tenantId: tenant.id, deletedAt: null, status: 'INVITED' },
+        select: { id: true, email: true },
+      }),
+    );
     if (!user) throw invalidToken();
     this.passwords.assertAcceptable(password, { email: user.email });
     const passwordHash = await this.passwords.hash(password);
-    await this.prisma.$transaction(async (tx) => {
+    await this.db.transaction(async (tx) => {
       await this.consumeToken(tx, tenant.id, 'INVITE', rawToken);
       await tx.user.update({
         where: { id: user.id },
@@ -701,17 +720,19 @@ export class AuthService {
     purpose: AuthTokenPurpose,
     raw: string,
   ): Promise<{ id: string; userId: string }> {
-    const token = await this.prisma.authToken.findUnique({
-      where: { tokenHash: sha256(raw) },
-      select: {
-        id: true,
-        tenantId: true,
-        userId: true,
-        purpose: true,
-        usedAt: true,
-        expiresAt: true,
-      },
-    });
+    const token = await this.db.transaction((tx) =>
+      tx.authToken.findUnique({
+        where: { tokenHash: sha256(raw) },
+        select: {
+          id: true,
+          tenantId: true,
+          userId: true,
+          purpose: true,
+          usedAt: true,
+          expiresAt: true,
+        },
+      }),
+    );
     if (
       !token ||
       token.tenantId !== tenantId ||
@@ -745,6 +766,15 @@ export class AuthService {
       : { count: 0 };
     if (!token?.userId || claimed.count !== 1) throw invalidToken();
     return { userId: token.userId };
+  }
+
+  private findUserByEmail(tenantId: string, email: string) {
+    return this.db.transaction((tx) =>
+      tx.user.findFirst({
+        where: { tenantId, email, deletedAt: null },
+        select: { id: true, name: true },
+      }),
+    );
   }
 
   /** Website link with the token in the URL fragment (#), which browsers never send to servers or logs. */

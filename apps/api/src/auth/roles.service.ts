@@ -6,7 +6,8 @@ import {
   SYSTEM_ROLE_NAMES,
   type SystemRoleKey,
 } from '@taxi/shared';
-import { type Db, PrismaService } from '../prisma/prisma.service';
+import type { Db } from '../prisma/prisma.service';
+import { TenantDb } from '../tenancy/tenant-db.service';
 
 /**
  * Creates the system roles of a tenant with their default permission bundles (SRS §4.N).
@@ -38,30 +39,34 @@ export async function ensureSystemRoles(
   return ids;
 }
 
-/** Reads a user's roles and effective permissions. Always scoped by tenant. */
+/** Reads a user's roles and effective permissions. Always scoped by tenant (filter + RLS via TenantDb). */
 @Injectable()
 export class RolesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly db: TenantDb) {}
 
   /**
    * The union of permissions of all the user's roles. Read from the database on every check, so a
    * role change takes effect on the next request (no stale permissions in tokens).
    */
   async permissionsOf(tenantId: string, userId: string): Promise<Set<PermissionKey>> {
-    const rows = await this.prisma.rolePermission.findMany({
-      where: { tenantId, role: { users: { some: { tenantId, userId } } } },
-      select: { permissionKey: true },
-      distinct: ['permissionKey'],
-    });
+    const rows = await this.db.transaction((tx) =>
+      tx.rolePermission.findMany({
+        where: { tenantId, role: { users: { some: { tenantId, userId } } } },
+        select: { permissionKey: true },
+        distinct: ['permissionKey'],
+      }),
+    );
     return new Set(rows.map((row) => row.permissionKey as PermissionKey));
   }
 
   async rolesOf(tenantId: string, userId: string): Promise<{ key: string; name: string }[]> {
-    const rows = await this.prisma.userRole.findMany({
-      where: { tenantId, userId },
-      select: { role: { select: { key: true, name: true } } },
-      orderBy: { role: { key: 'asc' } },
-    });
+    const rows = await this.db.transaction((tx) =>
+      tx.userRole.findMany({
+        where: { tenantId, userId },
+        select: { role: { select: { key: true, name: true } } },
+        orderBy: { role: { key: 'asc' } },
+      }),
+    );
     return rows.map((row) => row.role);
   }
 

@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { ClientInfo } from '../common/request-context';
-import { type Db, PrismaService } from '../prisma/prisma.service';
+import { PlatformDb } from '../prisma/platform-db.service';
+import type { Db } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.module';
+import { TenantDb } from '../tenancy/tenant-db.service';
 import { ADMIN_SESSION_TTL_SECONDS, type Audience, REFRESH_TOKEN_TTL_SECONDS } from './cookies';
 import { generateToken, sha256 } from './crypto';
 
@@ -31,7 +33,13 @@ export type RevokeReason =
 
 /** How long "this session is still active" is cached. Revocation deletes the cache entry at once. */
 const ACTIVE_CACHE_SECONDS = 300;
-const cacheKey = (sessionId: string): string => `p:sess:${sessionId}`;
+
+/** Redis keys (07 §3.3): t:<tenantId>: for tenant data, p: for platform data. */
+function cacheKey(subject: SessionSubject, sessionId: string): string {
+  return subject.kind === 'user'
+    ? `t:${subject.tenantId}:sess:${sessionId}`
+    : `p:sess:${sessionId}`;
+}
 
 type SessionRow = {
   id: string;
@@ -57,53 +65,69 @@ function subjectOf(session: SessionRow): SessionSubject {
  *   - one row per login/device; only SHA-256 hashes of refresh tokens are stored
  *   - every refresh replaces the token; presenting an old one revokes the whole session
  *   - every request checks the session is still active (cached in Redis, cleared on revoke)
+ *
+ * Tenant sessions are read and written ONLY through TenantDb (RLS: the current tenant's rows), Super Admin
+ * sessions ONLY through PlatformDb (RLS: rows without a tenant). A refresh token of tenant A is therefore
+ * invisible on tenant B's site, and a tenant token is invisible on the admin site (ADR-0013).
  */
 @Injectable()
 export class SessionService {
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly tenantDb: TenantDb,
+    private readonly platformDb: PlatformDb,
     private readonly redis: RedisService,
   ) {}
 
-  async create(
-    subject: SessionSubject,
-    client: ClientInfo,
-    db: Db = this.prisma,
-  ): Promise<IssuedSession> {
+  /** Runs `fn` with the database access that matches the audience. */
+  private run<T>(audience: Audience, fn: (db: Db) => Promise<T>): Promise<T> {
+    return audience === 'tenant' ? this.tenantDb.transaction(fn) : fn(this.platformDb);
+  }
+
+  async create(subject: SessionSubject, client: ClientInfo, db?: Db): Promise<IssuedSession> {
     const now = Date.now();
     const absoluteExpiresAt =
       subject.kind === 'platform_admin' ? new Date(now + ADMIN_SESSION_TTL_SECONDS * 1000) : null;
     const refreshExpiresAt = absoluteExpiresAt ?? new Date(now + REFRESH_TOKEN_TTL_SECONDS * 1000);
     const refreshToken = generateToken();
 
-    const session = await db.authSession.create({
-      data: {
-        ...(subject.kind === 'user'
-          ? { tenantId: subject.tenantId, userId: subject.userId }
-          : { platformAdminId: subject.adminId }),
-        ip: client.ip,
-        userAgent: client.userAgent,
-        absoluteExpiresAt,
-        refreshTokens: { create: { tokenHash: sha256(refreshToken), expiresAt: refreshExpiresAt } },
-      },
-      select: { id: true },
-    });
+    const insert = (target: Db) =>
+      target.authSession.create({
+        data: {
+          ...(subject.kind === 'user'
+            ? { tenantId: subject.tenantId, userId: subject.userId }
+            : { platformAdminId: subject.adminId }),
+          ip: client.ip,
+          userAgent: client.userAgent,
+          absoluteExpiresAt,
+          // tenant_id of the refresh token is copied from the session by a database trigger.
+          refreshTokens: {
+            create: { tokenHash: sha256(refreshToken), expiresAt: refreshExpiresAt },
+          },
+        },
+        select: { id: true },
+      });
+    const session = db
+      ? await insert(db)
+      : await this.run(subject.kind === 'user' ? 'tenant' : 'platform', insert);
     return { sessionId: session.id, refreshToken, refreshExpiresAt };
   }
 
   /**
    * Exchanges a refresh token for a new one. `audience` and `tenantId` must match the session, so a
    * Super Admin token never works on a tenant site and a tenant-A token never works on tenant B.
+   * (RLS already hides other tenants' tokens; the comparison is a second check.)
    */
   async rotate(
     rawToken: string,
     audience: Audience,
     tenantId: string | null,
   ): Promise<RotateResult> {
-    const record = await this.prisma.refreshToken.findUnique({
-      where: { tokenHash: sha256(rawToken) },
-      include: { session: true },
-    });
+    const record = await this.run(audience, (db) =>
+      db.refreshToken.findUnique({
+        where: { tokenHash: sha256(rawToken) },
+        include: { session: true },
+      }),
+    );
     if (!record) return { ok: false, reason: 'UNKNOWN' };
     const { session } = record;
     const subject = subjectOf(session);
@@ -115,7 +139,7 @@ export class SessionService {
     if (session.revokedAt) return { ok: false, reason: 'REVOKED' };
 
     if (record.usedAt) {
-      await this.revoke(session.id, 'REFRESH_TOKEN_REUSE');
+      await this.revoke(subject, session.id, 'REFRESH_TOKEN_REUSE');
       return { ok: false, reason: 'REUSED', sessionId: session.id, subject };
     }
     const now = new Date();
@@ -130,7 +154,7 @@ export class SessionService {
     const refreshExpiresAt =
       session.absoluteExpiresAt ?? new Date(now.getTime() + REFRESH_TOKEN_TTL_SECONDS * 1000);
 
-    const rotated = await this.prisma.$transaction(async (tx) => {
+    const swap = async (tx: Db): Promise<boolean> => {
       // Only one caller can mark the token used; a parallel second use counts as reuse.
       const claimed = await tx.refreshToken.updateMany({
         where: { id: record.id, usedAt: null },
@@ -148,9 +172,13 @@ export class SessionService {
       await tx.refreshToken.update({ where: { id: record.id }, data: { replacedById: next.id } });
       await tx.authSession.update({ where: { id: session.id }, data: { lastSeenAt: now } });
       return true;
-    });
+    };
+    const rotated =
+      audience === 'tenant'
+        ? await this.tenantDb.transaction(swap)
+        : await this.platformDb.$transaction(swap);
     if (!rotated) {
-      await this.revoke(session.id, 'REFRESH_TOKEN_REUSE');
+      await this.revoke(subject, session.id, 'REFRESH_TOKEN_REUSE');
       return { ok: false, reason: 'REUSED', sessionId: session.id, subject };
     }
     return { ok: true, subject, sessionId: session.id, refreshToken, refreshExpiresAt };
@@ -158,12 +186,15 @@ export class SessionService {
 
   /** The session behind a refresh token, if it is still usable (used by logout when the access token expired). */
   async findByRefreshToken(
+    audience: Audience,
     rawToken: string,
   ): Promise<{ sessionId: string; subject: SessionSubject } | null> {
-    const record = await this.prisma.refreshToken.findUnique({
-      where: { tokenHash: sha256(rawToken) },
-      include: { session: true },
-    });
+    const record = await this.run(audience, (db) =>
+      db.refreshToken.findUnique({
+        where: { tokenHash: sha256(rawToken) },
+        include: { session: true },
+      }),
+    );
     if (!record || record.session.revokedAt) return null;
     return { sessionId: record.session.id, subject: subjectOf(record.session) };
   }
@@ -171,33 +202,56 @@ export class SessionService {
   /** True if the session exists, is not revoked or expired, and its user/admin is still ACTIVE. */
   async isActive(sessionId: string, expected: SessionSubject): Promise<boolean> {
     const expectedKey = subjectKey(expected);
-    if ((await this.redis.get(cacheKey(sessionId))) === expectedKey) return true;
+    const key = cacheKey(expected, sessionId);
+    if ((await this.redis.get(key)) === expectedKey) return true;
 
-    const session = await this.prisma.authSession.findUnique({
-      where: { id: sessionId },
-      include: {
-        user: { select: { status: true, deletedAt: true } },
-        platformAdmin: { select: { status: true } },
-      },
-    });
-    if (!session || session.revokedAt) return false;
-    if (session.absoluteExpiresAt && session.absoluteExpiresAt <= new Date()) return false;
-    if (subjectKey(subjectOf(session)) !== expectedKey) return false;
-    const subjectActive = session.platformAdminId
-      ? session.platformAdmin?.status === 'ACTIVE'
-      : session.user?.status === 'ACTIVE' && session.user.deletedAt === null;
-    if (!subjectActive) return false;
+    const now = new Date();
+    let active: boolean;
+    if (expected.kind === 'user') {
+      const session = await this.tenantDb.transaction((tx) =>
+        tx.authSession.findUnique({
+          where: { id: sessionId },
+          include: { user: { select: { status: true, deletedAt: true } } },
+        }),
+      );
+      active =
+        !!session &&
+        !session.revokedAt &&
+        !(session.absoluteExpiresAt && session.absoluteExpiresAt <= now) &&
+        subjectKey(subjectOf(session)) === expectedKey &&
+        session.user?.status === 'ACTIVE' &&
+        session.user.deletedAt === null;
+    } else {
+      const session = await this.platformDb.authSession.findUnique({
+        where: { id: sessionId },
+        include: { platformAdmin: { select: { status: true } } },
+      });
+      active =
+        !!session &&
+        !session.revokedAt &&
+        !(session.absoluteExpiresAt && session.absoluteExpiresAt <= now) &&
+        subjectKey(subjectOf(session)) === expectedKey &&
+        session.platformAdmin?.status === 'ACTIVE';
+    }
+    if (!active) return false;
 
-    await this.redis.set(cacheKey(sessionId), expectedKey, 'EX', ACTIVE_CACHE_SECONDS);
+    await this.redis.set(key, expectedKey, 'EX', ACTIVE_CACHE_SECONDS);
     return true;
   }
 
-  async revoke(sessionId: string, reason: RevokeReason): Promise<boolean> {
-    const result = await this.prisma.authSession.updateMany({
-      where: { id: sessionId, revokedAt: null },
-      data: { revokedAt: new Date(), revokeReason: reason },
-    });
-    await this.redis.del(cacheKey(sessionId));
+  /** Revokes one session of the given subject. Returns false if it was already revoked or is not theirs. */
+  async revoke(subject: SessionSubject, sessionId: string, reason: RevokeReason): Promise<boolean> {
+    const owner =
+      subject.kind === 'user'
+        ? { tenantId: subject.tenantId, userId: subject.userId }
+        : { platformAdminId: subject.adminId };
+    const result = await this.run(subject.kind === 'user' ? 'tenant' : 'platform', (db) =>
+      db.authSession.updateMany({
+        where: { id: sessionId, ...owner, revokedAt: null },
+        data: { revokedAt: new Date(), revokeReason: reason },
+      }),
+    );
+    await this.redis.del(cacheKey(subject, sessionId));
     return result.count > 0;
   }
 
@@ -211,35 +265,41 @@ export class SessionService {
       subject.kind === 'user'
         ? { tenantId: subject.tenantId, userId: subject.userId }
         : { platformAdminId: subject.adminId };
-    const sessions = await this.prisma.authSession.findMany({
-      where: {
-        ...where,
-        revokedAt: null,
-        ...(options.exceptSessionId ? { id: { not: options.exceptSessionId } } : {}),
-      },
-      select: { id: true },
+    const ids = await this.run(subject.kind === 'user' ? 'tenant' : 'platform', async (db) => {
+      const sessions = await db.authSession.findMany({
+        where: {
+          ...where,
+          revokedAt: null,
+          ...(options.exceptSessionId ? { id: { not: options.exceptSessionId } } : {}),
+        },
+        select: { id: true },
+      });
+      if (sessions.length === 0) return [];
+      const found = sessions.map((s) => s.id);
+      await db.authSession.updateMany({
+        where: { id: { in: found }, revokedAt: null },
+        data: { revokedAt: new Date(), revokeReason: reason },
+      });
+      return found;
     });
-    if (sessions.length === 0) return 0;
-    const ids = sessions.map((s) => s.id);
-    await this.prisma.authSession.updateMany({
-      where: { id: { in: ids }, revokedAt: null },
-      data: { revokedAt: new Date(), revokeReason: reason },
-    });
-    await this.redis.del(...ids.map(cacheKey));
+    if (ids.length === 0) return 0;
+    await this.redis.del(...ids.map((id) => cacheKey(subject, id)));
     return ids.length;
   }
 
   /** Active sessions of a tenant user, newest first (for "where am I logged in"). */
   listForUser(tenantId: string, userId: string) {
-    return this.prisma.authSession.findMany({
-      where: {
-        tenantId,
-        userId,
-        revokedAt: null,
-        refreshTokens: { some: { usedAt: null, expiresAt: { gt: new Date() } } },
-      },
-      select: { id: true, ip: true, userAgent: true, createdAt: true, lastSeenAt: true },
-      orderBy: [{ lastSeenAt: 'desc' }, { id: 'asc' }],
-    });
+    return this.tenantDb.transaction((tx) =>
+      tx.authSession.findMany({
+        where: {
+          tenantId,
+          userId,
+          revokedAt: null,
+          refreshTokens: { some: { usedAt: null, expiresAt: { gt: new Date() } } },
+        },
+        select: { id: true, ip: true, userAgent: true, createdAt: true, lastSeenAt: true },
+        orderBy: [{ lastSeenAt: 'desc' }, { id: 'asc' }],
+      }),
+    );
   }
 }

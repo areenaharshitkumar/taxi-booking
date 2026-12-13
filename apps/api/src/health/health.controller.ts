@@ -2,6 +2,7 @@ import { Controller, Get, Logger, ServiceUnavailableException } from '@nestjs/co
 import { ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import type { HealthResponse } from '@taxi/shared';
 import { Public } from '../auth/access.decorators';
+import { PlatformDb } from '../prisma/platform-db.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.module';
 
@@ -21,6 +22,7 @@ export class HealthController {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly platformDb: PlatformDb,
     private readonly redis: RedisService,
   ) {}
 
@@ -38,7 +40,9 @@ export class HealthController {
   @ApiOkResponse({ type: HealthResponseDto })
   async getReady(): Promise<HealthResponse> {
     try {
+      // Both database roles must be able to connect (SELECT 1 touches no table, so RLS does not matter).
       await this.prisma.$queryRaw`SELECT 1`;
+      await this.platformDb.$queryRaw`SELECT 1`;
       await this.redis.ping();
     } catch (error) {
       this.logger.error(

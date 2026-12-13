@@ -21,14 +21,18 @@ async function main(): Promise<void> {
   loadRootEnvFile();
   const config = loadConfig();
   if (config.NODE_ENV === 'production') throw new Error('The demo seed never runs in production.');
-  const dbHost = new URL(config.DATABASE_URL).hostname;
+  // The seed writes platform AND tenant rows for several tenants, so it runs as the table owner
+  // (taxi_migrator, BYPASSRLS; ADR-0013). The running API never uses this role.
+  const migrationUrl = process.env.MIGRATION_DATABASE_URL;
+  if (!migrationUrl) throw new Error('MIGRATION_DATABASE_URL is not set (run: npm run setup:env)');
+  const dbHost = new URL(migrationUrl).hostname;
   if (!LOOPBACK.has(dbHost) && !process.env.CI) {
     throw new Error(
-      `DATABASE_URL points to "${dbHost}". The demo seed only runs against a local database.`,
+      `MIGRATION_DATABASE_URL points to "${dbHost}". The demo seed only runs against a local database.`,
     );
   }
 
-  const prisma = createPrismaClient(config.DATABASE_URL);
+  const prisma = createPrismaClient(migrationUrl);
   try {
     const passwordHash = await argon2.hash(DEMO_PASSWORD, ARGON2_PRODUCTION);
     await prisma.$transaction((tx) => seedDemoData(tx, passwordHash, config.TENANT_BASE_DOMAIN), {

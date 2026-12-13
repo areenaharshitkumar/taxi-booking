@@ -1,76 +1,134 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { Request } from 'express';
 import { AppError } from '../common/app-error';
 import { APP_CONFIG, type AppConfig } from '../config/env';
-import { PrismaService } from '../prisma/prisma.service';
+import { PlatformDb } from '../prisma/platform-db.service';
+import { classifyHost, isValidTenantSlug, normalizeHost } from './host-rules';
+import type { RequestTenancy, ResolvedTenant } from './tenant-context';
 
-export interface ResolvedTenant {
-  id: string;
-  slug: string;
-  displayName: string;
-  status: 'ACTIVE' | 'SUSPENDED';
-  /** Host of the tenant's website, used in email links. */
-  primaryHost: string;
-}
+export type { RequestTenancy, ResolvedTenant } from './tenant-context';
 
+/** Lower-case form of the X-Tenant header (Express lower-cases header names). */
 export const TENANT_HEADER = 'x-tenant';
 
-const resolvedCache = new WeakMap<Request, ResolvedTenant | null>();
+/** How long a host/slug lookup is remembered. Suspension clears the tenant's entries at once (invalidate). */
+const CACHE_TTL_MS = 30_000;
+/** Upper bound, so a flood of random host names cannot fill the memory. */
+const CACHE_MAX_ENTRIES = 5_000;
+
+type CacheEntry = { value: ResolvedTenant | null; expiresAt: number };
+
+const notFound = (): AppError => AppError.notFound('This taxi company was not found.');
 
 /**
- * Finds which taxi company a request is for (ADR-0003):
- *   1. the Host header, looked up in tenant_domains (e.g. bareilly.localhost), else
- *   2. the X-Tenant header with the tenant slug (API clients, Swagger, tests).
- * The tenant chosen this way is never trusted alone: AccessGuard also requires it to equal the tenant
- * inside the login token.
+ * Finds which taxi company a request is for (ADR-0003, ADR-0013). Runs once per request in
+ * TenantContextMiddleware; the result is stored on the request and in the async context.
  *
- * Phase 3 version. Phase 4 adds caching, strict host allow-listing, "*.localhost" for every tenant and
- * the database-level isolation (RLS).
+ *   admin host (admin.localhost)     → platform, no tenant. X-Tenant is ignored.
+ *   API host (localhost, 127.0.0.1)  → tenant from X-Tenant (slug), or none.
+ *   tenant host (bareilly.localhost) → tenant from tenant_domains. An X-Tenant naming ANOTHER tenant → 404.
+ *   anything else                    → 404 for every route.
+ *
+ * The tenant chosen here is never trusted alone: AccessGuard also requires it to equal the tenant in the
+ * login token. Lookups use the platform database role; tenant data is never read here.
  */
 @Injectable()
 export class TenantResolverService {
+  private readonly logger = new Logger('TenantResolver');
+  private readonly cache = new Map<string, CacheEntry>();
+
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly platformDb: PlatformDb,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  async resolve(request: Request): Promise<ResolvedTenant | null> {
-    if (resolvedCache.has(request)) return resolvedCache.get(request) ?? null;
-    const tenant = await this.lookup(request);
-    resolvedCache.set(request, tenant);
-    return tenant;
+  async resolveRequest(request: Request): Promise<RequestTenancy> {
+    const hostClass = classifyHost(request.hostname, this.config);
+    const header = request.get(TENANT_HEADER);
+    const slug = header === undefined ? undefined : header.trim().toLowerCase();
+
+    switch (hostClass.kind) {
+      case 'rejected':
+        this.logger.warn(
+          `Refused host "${normalizeHost(request.hostname).slice(0, 100)}" (${hostClass.reason}) [${request.requestId ?? '-'}]`,
+        );
+        throw notFound();
+
+      case 'admin':
+        return { hostKind: 'admin', tenant: null, source: null };
+
+      case 'api': {
+        if (slug === undefined || slug === '')
+          return { hostKind: 'api', tenant: null, source: null };
+        if (!isValidTenantSlug(slug)) throw notFound();
+        const tenant = await this.bySlug(slug);
+        return { hostKind: 'api', tenant, source: tenant ? 'header' : null };
+      }
+
+      case 'tenant': {
+        const tenant = await this.byHost(hostClass.host);
+        if (!tenant) throw notFound();
+        if (slug !== undefined && slug !== '' && slug !== tenant.slug) {
+          // A tenant site asked to act for a different tenant: answer as if nothing is there.
+          this.logger.warn(
+            `Tenant mismatch: X-Tenant "${slug.slice(0, 40)}" on the host of tenant ${tenant.id} [${request.requestId ?? '-'}]`,
+          );
+          throw notFound();
+        }
+        return { hostKind: 'tenant', tenant, source: 'host' };
+      }
+    }
   }
 
-  /** The request's tenant, which must exist and be active. Unknown → 404; suspended → 403. */
-  async requireActive(request: Request): Promise<ResolvedTenant> {
-    const tenant = await this.resolve(request);
-    if (!tenant) throw AppError.notFound('This taxi company was not found.');
+  /** The request's tenant, which must exist and be active. None → 404; suspended → 403. */
+  requireActive(request: Request): Promise<ResolvedTenant> {
+    const tenant = request.tenancy?.tenant;
+    if (!tenant) return Promise.reject(notFound());
     if (tenant.status !== 'ACTIVE') {
-      throw new AppError(
-        HttpStatus.FORBIDDEN,
-        'TENANT_SUSPENDED',
-        'This service is temporarily unavailable.',
+      return Promise.reject(
+        new AppError(
+          HttpStatus.FORBIDDEN,
+          'TENANT_SUSPENDED',
+          'This service is temporarily unavailable.',
+        ),
       );
     }
-    return tenant;
+    return Promise.resolve(tenant);
   }
 
-  private async lookup(request: Request): Promise<ResolvedTenant | null> {
-    const host = (request.hostname || '').toLowerCase();
-    if (host && host !== this.config.PLATFORM_ADMIN_HOST) {
-      const domain = await this.prisma.tenantDomain.findUnique({
-        where: { host },
-        select: { tenantId: true },
-      });
-      if (domain) return this.byWhere({ id: domain.tenantId });
+  /** Forget cached lookups: of one tenant (after suspension, domain change) or all. */
+  invalidate(tenantId?: string): void {
+    if (!tenantId) {
+      this.cache.clear();
+      return;
     }
-    const slug = request.get(TENANT_HEADER)?.trim().toLowerCase();
-    if (slug && /^[a-z0-9-]{3,30}$/.test(slug)) return this.byWhere({ slug });
-    return null;
+    for (const [key, entry] of this.cache) {
+      if (entry.value?.id === tenantId) this.cache.delete(key);
+    }
   }
 
-  private async byWhere(where: { id: string } | { slug: string }): Promise<ResolvedTenant | null> {
-    const tenant = await this.prisma.tenant.findUnique({
+  // ------------------------------------------------------------------ lookups (platform role)
+
+  private byHost(host: string): Promise<ResolvedTenant | null> {
+    return this.cached(`host:${host}`, async () => {
+      const domain = await this.platformDb.tenantDomain.findUnique({
+        where: { host },
+        select: { tenantId: true, type: true, verifiedAt: true },
+      });
+      // Custom domains count only after their ownership was verified (Phase 5+).
+      if (!domain || (domain.type === 'CUSTOM' && !domain.verifiedAt)) return null;
+      return this.loadTenant({ id: domain.tenantId });
+    });
+  }
+
+  private bySlug(slug: string): Promise<ResolvedTenant | null> {
+    return this.cached(`slug:${slug}`, () => this.loadTenant({ slug }));
+  }
+
+  private async loadTenant(
+    where: { id: string } | { slug: string },
+  ): Promise<ResolvedTenant | null> {
+    const tenant = await this.platformDb.tenant.findUnique({
       where,
       select: {
         id: true,
@@ -88,5 +146,18 @@ export class TenantResolverService {
       status: tenant.status,
       primaryHost: tenant.domains[0]?.host ?? `${tenant.slug}.${this.config.TENANT_BASE_DOMAIN}`,
     };
+  }
+
+  private async cached(
+    key: string,
+    load: () => Promise<ResolvedTenant | null>,
+  ): Promise<ResolvedTenant | null> {
+    const now = Date.now();
+    const hit = this.cache.get(key);
+    if (hit && hit.expiresAt > now) return hit.value;
+    const value = await load();
+    if (this.cache.size >= CACHE_MAX_ENTRIES) this.cache.clear();
+    this.cache.set(key, { value, expiresAt: now + CACHE_TTL_MS });
+    return value;
   }
 }

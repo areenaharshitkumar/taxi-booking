@@ -9,6 +9,7 @@ import { HealthModule } from './health/health.module';
 import { MailModule } from './mail/mail.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
+import { TenancyModule } from './tenancy/tenancy.module';
 import { CsrfGuard } from './security/csrf.guard';
 import { RateLimitGuard } from './security/rate-limit';
 
@@ -19,10 +20,19 @@ export class AppModule {
     return {
       module: AppModule,
       global: true,
-      imports: [PrismaModule, RedisModule, MailModule, AuditModule, AuthModule, HealthModule],
+      imports: [
+        PrismaModule,
+        RedisModule,
+        MailModule,
+        TenancyModule,
+        AuditModule,
+        AuthModule,
+        HealthModule,
+      ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
         { provide: APP_FILTER, useClass: HttpExceptionFilter },
+        // Before the guards, TenantContextMiddleware resolves the tenant of every request (ADR-0013).
         // Global guards run in this order for every route (06 §4):
         // rate limit → CSRF → access (deny by default, login, tenant match, permissions).
         { provide: APP_GUARD, useClass: RateLimitGuard },

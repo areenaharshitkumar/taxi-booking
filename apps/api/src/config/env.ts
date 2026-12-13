@@ -29,9 +29,25 @@ export const envSchema = z
     TENANT_BASE_DOMAIN: hostName.default('localhost'),
     /** Host of the Super Admin panel (ADR-0003). */
     PLATFORM_ADMIN_HOST: hostName.default('admin.localhost'),
+    /**
+     * Hosts that serve the API without a tenant in the address (ADR-0013). There the tenant comes from the
+     * X-Tenant header. Comma-separated, e.g. "localhost,127.0.0.1".
+     */
+    API_HOSTS: z
+      .string()
+      .default('localhost,127.0.0.1')
+      .transform((value) =>
+        value
+          .split(',')
+          .map((h) => h.trim().toLowerCase())
+          .filter(Boolean),
+      )
+      .pipe(z.array(hostName).min(1)),
 
-    /** Runtime connection: always the restricted app role (taxi_app), never the migrator. */
+    /** Runtime connection for tenant data: the restricted app role (taxi_app, RLS applies), never the migrator. */
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    /** Runtime connection for platform data only (taxi_platform): tenant lookup and Super Admin. */
+    PLATFORM_DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     REDIS_URL: z.url({ protocol: /^rediss?$/ }),
 
     /** HS256 key for access tokens. At least 32 characters of randomness (npm run setup:env makes 64). */
@@ -61,6 +77,15 @@ export const envSchema = z
         path: ['COOKIE_SECURE'],
         message: 'must be true in production',
       });
+    }
+    for (const host of env.API_HOSTS) {
+      if (host === env.PLATFORM_ADMIN_HOST || host.endsWith(`.${env.TENANT_BASE_DOMAIN}`)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['API_HOSTS'],
+          message: `"${host}" cannot be an API host: it is the admin host or a tenant host`,
+        });
+      }
     }
     if (/CHANGE_ME/.test(env.JWT_ACCESS_SECRET)) {
       ctx.addIssue({

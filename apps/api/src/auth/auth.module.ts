@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { TenantResolverService } from '../tenancy/tenant-resolver.service';
 import { AccessGuard } from './access.guard';
 import { AccessTokenService } from './access-token.service';
 import { AuthController } from './auth.controller';
@@ -20,7 +19,6 @@ import { SessionService } from './session.service';
     PlatformAuthService,
     RolesService,
     SessionService,
-    TenantResolverService,
   ],
   exports: [
     AccessGuard,
@@ -29,7 +27,6 @@ import { SessionService } from './session.service';
     PlatformAuthService,
     RolesService,
     SessionService,
-    TenantResolverService,
   ],
 })
 export class AuthModule {}

@@ -11,8 +11,20 @@ export const DEMO_PASSWORD = 'DevOnly-Taxi-2026!';
 export const DEMO_SUPER_ADMIN = { email: 'superadmin@taxiplatform.test', name: 'Demo Super Admin' };
 
 export const DEMO_TENANTS = [
-  { slug: 'bareilly', displayName: 'Demo Taxi Co.', emailDomain: 'demo-bareilly.test' },
-  { slug: 'demo2', displayName: 'Second Demo Cabs', emailDomain: 'demo-two.test' },
+  {
+    slug: 'bareilly',
+    displayName: 'Demo Taxi Co.',
+    emailDomain: 'demo-bareilly.test',
+    tagline: 'Demo tagline: outstation trips across North India',
+    color: '#1d4ed8',
+  },
+  {
+    slug: 'demo2',
+    displayName: 'Second Demo Cabs',
+    emailDomain: 'demo-two.test',
+    tagline: 'Second demo company, used to test isolation',
+    color: '#b45309',
+  },
 ] as const;
 
 export type DemoTenantSlug = (typeof DEMO_TENANTS)[number]['slug'];
@@ -73,6 +85,12 @@ export async function seedDemoData(
         isPrimary: true,
         verifiedAt: new Date(),
       },
+      update: {},
+    });
+    // Settings row with the defaults (05 §3.1); demo branding so the two sites look different.
+    await db.tenantSettings.upsert({
+      where: { tenantId: tenant.id },
+      create: { tenantId: tenant.id, tagline: demo.tagline, brandPrimaryColor: demo.color },
       update: {},
     });
     const roleIds = await ensureSystemRoles(db, tenant.id);

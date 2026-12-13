@@ -13,7 +13,10 @@ import { SessionService } from './session.service';
  * The one place that decides whether a request may reach a route (06 §4 pipeline):
  *   no access rule → 403 (deny by default)
  *   token → valid signature and not expired → session still active
- *   tenant user: the tenant from the host/header must equal the tenant in the token (else 404, logged)
+ *   tenant user: the tenant resolved from the host/X-Tenant (TenantContextMiddleware) must equal the tenant
+ *     in the token (else 404, logged). The session and permission lookups then run in that tenant's
+ *     RLS context, so even a forged match could not read another tenant's rows.
+ *   Super Admin: never on a tenant host (404)
  *   permissions: the user must have every permission the route requires (else 403)
  */
 @Injectable()
@@ -42,6 +45,7 @@ export class AccessGuard implements CanActivate {
     if (rule.type === 'public') return true;
 
     if (rule.type === 'platform_admin') {
+      if (request.tenancy?.hostKind === 'tenant') throw AppError.notFound();
       const token = readCookie(request.cookies, COOKIES.adminAccess);
       if (!token) throw AppError.unauthenticated();
       const claims = await this.tokens.verify('platform', token);

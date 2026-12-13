@@ -1,6 +1,13 @@
-import { DEFAULT_ROLE_PERMISSIONS, MODULES, PERMISSIONS, SYSTEM_ROLE_KEYS } from '@taxi/shared';
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  MODULES,
+  PERMISSIONS,
+  RESERVED_SUBDOMAINS,
+  SYSTEM_ROLE_KEYS,
+} from '@taxi/shared';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createPrismaClient } from '../src/prisma/prisma.service';
+import { asTenant } from './helpers/db-roles';
 import { createTestApp, type TestContext } from './helpers/test-app';
 
 /**
@@ -60,15 +67,18 @@ describe('database', () => {
 
   describe('rights of the app role', () => {
     it('can write an audit entry but can never change or delete one (append-only)', async () => {
-      const entry = await appDb.auditLog.create({
-        data: { action: 'test.entry', actorType: 'SYSTEM' },
-      });
-      await expect(
-        appDb.auditLog.update({ where: { id: entry.id }, data: { action: 'changed' } }),
-      ).rejects.toThrow(/permission denied/i);
-      await expect(appDb.auditLog.delete({ where: { id: entry.id } })).rejects.toThrow(
-        /permission denied/i,
+      const tenantId = ctx.seed.tenants.bareilly.id;
+      const entry = await asTenant(appDb, tenantId, (tx) =>
+        tx.auditLog.create({ data: { tenantId, action: 'test.entry', actorType: 'SYSTEM' } }),
       );
+      await expect(
+        asTenant(appDb, tenantId, (tx) =>
+          tx.auditLog.update({ where: { id: entry.id }, data: { action: 'changed' } }),
+        ),
+      ).rejects.toThrow(/permission denied/i);
+      await expect(
+        asTenant(appDb, tenantId, (tx) => tx.auditLog.delete({ where: { id: entry.id } })),
+      ).rejects.toThrow(/permission denied/i);
       await expect(appDb.$executeRawUnsafe('TRUNCATE audit_logs')).rejects.toThrow(
         /permission denied/i,
       );
@@ -104,69 +114,106 @@ describe('database', () => {
         where: { tenantId_key: { tenantId: ctx.seed.tenants.demo2.id, key: 'owner' } },
       });
       await expect(
-        appDb.userRole.create({
-          data: {
-            tenantId: ctx.seed.tenants.bareilly.id,
-            userId: bareillyUser,
-            roleId: demo2Owner.id,
-          },
-        }),
+        asTenant(appDb, ctx.seed.tenants.bareilly.id, (tx) =>
+          tx.userRole.create({
+            data: {
+              tenantId: ctx.seed.tenants.bareilly.id,
+              userId: bareillyUser,
+              roleId: demo2Owner.id,
+            },
+          }),
+        ),
       ).rejects.toThrow(/foreign key/i);
     });
 
     it('emails must be stored lowercase and an ACTIVE user must have a password', async () => {
       const tenantId = ctx.seed.tenants.bareilly.id;
       await expect(
-        appDb.user.create({
-          data: {
-            tenantId,
-            email: 'Upper@Case.test',
-            name: 'X',
-            passwordHash: 'h',
-            status: 'ACTIVE',
-          },
-        }),
+        asTenant(appDb, tenantId, (tx) =>
+          tx.user.create({
+            data: {
+              tenantId,
+              email: 'Upper@Case.test',
+              name: 'X',
+              passwordHash: 'h',
+              status: 'ACTIVE',
+            },
+          }),
+        ),
       ).rejects.toThrow(/users_email_lowercase/);
       await expect(
-        appDb.user.create({
-          data: { tenantId, email: 'nopass@case.test', name: 'X', status: 'ACTIVE' },
-        }),
+        asTenant(appDb, tenantId, (tx) =>
+          tx.user.create({
+            data: { tenantId, email: 'nopass@case.test', name: 'X', status: 'ACTIVE' },
+          }),
+        ),
       ).rejects.toThrow(/users_active_has_password/);
     });
 
     it('the same email can exist once per tenant, and again in another tenant', async () => {
       const email = 'same.person@example.test';
       const data = { email, name: 'Same Person', status: 'INVITED' as const };
-      await appDb.user.create({ data: { ...data, tenantId: ctx.seed.tenants.bareilly.id } });
-      await expect(
-        appDb.user.create({ data: { ...data, tenantId: ctx.seed.tenants.bareilly.id } }),
-      ).rejects.toThrow(/unique/i);
-      await expect(
-        appDb.user.create({ data: { ...data, tenantId: ctx.seed.tenants.demo2.id } }),
-      ).resolves.toBeDefined();
+      const create = (tenantId: string) =>
+        asTenant(appDb, tenantId, (tx) => tx.user.create({ data: { ...data, tenantId } }));
+      await create(ctx.seed.tenants.bareilly.id);
+      await expect(create(ctx.seed.tenants.bareilly.id)).rejects.toThrow(/unique/i);
+      await expect(create(ctx.seed.tenants.demo2.id)).resolves.toBeDefined();
     });
 
     it('a session belongs to exactly one subject', async () => {
       await expect(
-        appDb.authSession.create({
-          data: {
-            tenantId: ctx.seed.tenants.bareilly.id,
-            userId: ctx.seed.tenants.bareilly.users.owner,
-            platformAdminId: ctx.seed.superAdminId,
-          },
-        }),
+        asTenant(appDb, ctx.seed.tenants.bareilly.id, (tx) =>
+          tx.authSession.create({
+            data: {
+              tenantId: ctx.seed.tenants.bareilly.id,
+              userId: ctx.seed.tenants.bareilly.users.owner,
+              platformAdminId: ctx.seed.superAdminId,
+            },
+          }),
+        ),
       ).rejects.toThrow(/auth_sessions_one_subject/);
     });
 
-    it('tenant slugs follow the subdomain rules', async () => {
+    it('tenant slugs follow the subdomain rules and can never be a reserved name', async () => {
+      // Tenants are created by the platform (Phase 5); the constraint is checked as the table owner here.
       await expect(
-        appDb.tenant.create({ data: { slug: 'Bad_Slug', displayName: 'X' } }),
+        ctx.db.tenant.create({ data: { slug: 'Bad_Slug', displayName: 'X' } }),
       ).rejects.toThrow(/tenants_slug_format/);
       await expect(
-        appDb.tenant.create({
+        ctx.db.tenant.create({
           data: { slug: 'suspended-co', displayName: 'X', status: 'SUSPENDED' },
         }),
       ).rejects.toThrow(/tenants_suspension_reason/);
+      for (const slug of RESERVED_SUBDOMAINS) {
+        await expect(ctx.db.tenant.create({ data: { slug, displayName: 'X' } })).rejects.toThrow(
+          /tenants_slug_not_reserved|tenants_slug_format/,
+        );
+      }
+    });
+
+    it('settings stay within their allowed ranges and formats', async () => {
+      const tenantId = ctx.seed.tenants.bareilly.id;
+      const bad: Record<string, unknown>[] = [
+        { advancePercent: '100.01' },
+        { advancePercent: '-1' },
+        { quoteValidityHours: 0 },
+        { quoteValidityHours: 721 },
+        { minLeadTimeMinutes: -1 },
+        { assignmentBufferMinutes: 1441 },
+        { brandPrimaryColor: 'red' },
+        { brandAccentColor: '#ABCDEF' },
+        { tagline: 'two\nlines' },
+        { contactPhone: '98765 43210' },
+        { contactEmail: 'Upper@Case.test' },
+        { locale: 'fr-FR' },
+      ];
+      for (const data of bad) {
+        await expect(
+          asTenant(appDb, tenantId, (tx) =>
+            tx.tenantSettings.update({ where: { tenantId }, data }),
+          ),
+        ).rejects.toThrow(/tenant_settings_/);
+      }
     });
   });
 });

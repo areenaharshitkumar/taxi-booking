@@ -203,9 +203,10 @@ describe('Super Admin login with mandatory 2-step verification', () => {
     browser.host = 'bareilly.localhost';
     await browser.get('/api/v1/auth/me').expect(401);
 
+    // On a tenant host the Super Admin area does not exist (Phase 4: 404).
     const owner = await loginAs(ctx, 'bareilly', 'owner');
-    await owner.get(ME).expect(401);
-    await owner.post('/api/v1/platform/auth/refresh').expect(401);
+    await owner.get(ME).expect(404);
+    await owner.post('/api/v1/platform/auth/refresh').expect(404);
   });
 
   it('refresh rotates, and the session has a hard end after 8 hours', async () => {

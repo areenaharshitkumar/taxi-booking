@@ -3,6 +3,7 @@ import { InvalidConfigError, loadConfig, webUrlForHost } from './env';
 /** The variables that have no default. Values are fake and only valid inside this test. */
 const required = {
   DATABASE_URL: 'postgresql://taxi_app:test-only@127.0.0.1:5432/taxi_test',
+  PLATFORM_DATABASE_URL: 'postgresql://taxi_platform:test-only@127.0.0.1:5432/taxi_test',
   REDIS_URL: 'redis://:test-only@127.0.0.1:6379/1',
   JWT_ACCESS_SECRET: 'x'.repeat(40),
   TOTP_ENCRYPTION_KEY: 'ab'.repeat(32),
@@ -21,6 +22,7 @@ describe('loadConfig (startup configuration validation)', () => {
       COOKIE_SECURE: true,
       TENANT_BASE_DOMAIN: 'localhost',
       PLATFORM_ADMIN_HOST: 'admin.localhost',
+      API_HOSTS: ['localhost', '127.0.0.1'],
       SMTP_HOST: '127.0.0.1',
       SMTP_PORT: 1025,
     });
@@ -45,6 +47,17 @@ describe('loadConfig (startup configuration validation)', () => {
   it('rejects an invalid port and names the variable', () => {
     expect(() => loadConfig({ ...required, API_PORT: '99999' })).toThrow(InvalidConfigError);
     expect(() => loadConfig({ ...required, API_PORT: '99999' })).toThrow(/API_PORT/);
+  });
+
+  it('reads API_HOSTS as a lowercase list and refuses tenant or admin hosts in it', () => {
+    expect(
+      loadConfig({ ...required, API_HOSTS: ' API.Example.com , localhost ' }).API_HOSTS,
+    ).toEqual(['api.example.com', 'localhost']);
+    expect(() => loadConfig({ ...required, API_HOSTS: 'bareilly.localhost' })).toThrow(
+      /API_HOSTS: "bareilly.localhost" cannot be an API host/,
+    );
+    expect(() => loadConfig({ ...required, API_HOSTS: 'admin.localhost' })).toThrow(/API_HOSTS/);
+    expect(() => loadConfig({ ...required, API_HOSTS: 'bad host!' })).toThrow(/API_HOSTS/);
   });
 
   it('rejects ambiguous booleans such as "yes"', () => {
