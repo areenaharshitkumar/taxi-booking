@@ -15,6 +15,8 @@ export const auditQuerySchema = z.strictObject({
     .regex(/^[a-z0-9_.]{1,80}$/, 'must be an action name such as "auth.login.failed" or "auth."')
     .optional(),
   actorId: z.uuid().optional(),
+  /** Entries about one record, e.g. the platform entries about one company. */
+  entityId: z.uuid().optional(),
   /** India-time calendar dates, both included. */
   from: z.string().refine(isDateString, 'must be a date YYYY-MM-DD').optional(),
   to: z.string().refine(isDateString, 'must be a date YYYY-MM-DD').optional(),
@@ -67,14 +69,17 @@ export class AuditQueryService {
     private readonly platformDb: PlatformDb,
   ) {}
 
-  /** The current tenant's own entries. Super Admin actors are shown as "Platform support". */
-  async forCurrentTenant(query: AuditQuery, adminNames?: Map<string, string>): Promise<AuditPage> {
+  /**
+   * The current tenant's own entries. Super Admin actors are shown as "Platform support" to the company;
+   * with `showAdminNames` (Super Admin viewers) their names are shown instead.
+   */
+  async forCurrentTenant(query: AuditQuery, showAdminNames = false): Promise<AuditPage> {
     const tenantId = this.tenantDb.tenantId();
-    return this.tenantDb.transaction(async (tx) => {
-      const page = await this.page(tx, { tenantId }, query);
+    const { page, names } = await this.tenantDb.transaction(async (tx) => {
+      const result = await this.page(tx, { tenantId }, query);
       const userIds = [
         ...new Set(
-          page.rows.filter((r) => r.actorType === 'USER' && r.actorId).map((r) => r.actorId!),
+          result.rows.filter((r) => r.actorType === 'USER' && r.actorId).map((r) => r.actorId!),
         ),
       ];
       const users = userIds.length
@@ -83,14 +88,21 @@ export class AuditQueryService {
             select: { id: true, name: true },
           })
         : [];
-      const names = new Map(users.map((u) => [u.id, u.name]));
-      return this.toPage(page, (row) => {
-        if (row.actorType === 'USER' && row.actorId) return names.get(row.actorId) ?? null;
-        if (row.actorType === 'PLATFORM_ADMIN') {
-          return (row.actorId && adminNames?.get(row.actorId)) || 'Platform support';
-        }
-        return row.actorType === 'SYSTEM' ? 'System' : null;
-      });
+      return { page: result, names: new Map(users.map((u) => [u.id, u.name])) };
+    });
+    const adminNames = showAdminNames
+      ? await this.adminNames(
+          page.rows
+            .filter((r) => r.actorType === 'PLATFORM_ADMIN' && r.actorId)
+            .map((r) => r.actorId!),
+        )
+      : new Map<string, string>();
+    return this.toPage(page, (row) => {
+      if (row.actorType === 'USER' && row.actorId) return names.get(row.actorId) ?? null;
+      if (row.actorType === 'PLATFORM_ADMIN') {
+        return (row.actorId && adminNames.get(row.actorId)) || 'Platform support';
+      }
+      return row.actorType === 'SYSTEM' ? 'System' : null;
     });
   }
 
@@ -125,6 +137,7 @@ export class AuditQueryService {
       where.action = query.action.endsWith('.') ? { startsWith: query.action } : query.action;
     }
     if (query.actorId) where.actorId = query.actorId;
+    if (query.entityId) where.entityId = query.entityId;
     if (query.from || query.to) {
       where.createdAt = {
         ...(query.from ? { gte: startOfIndiaDay(query.from) } : {}),

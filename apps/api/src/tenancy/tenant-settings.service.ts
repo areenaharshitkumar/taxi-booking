@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { FeatureFlagKey, RoundingModeKey, TenantPublicProfile } from '@taxi/shared';
 import { type AuditAction, AuditService } from '../audit/audit.service';
-import type { UserPrincipal } from '../auth/principal';
 import { AppError } from '../common/app-error';
 import type { ClientInfo } from '../common/request-context';
 import { Prisma, type TenantSettings } from '../generated/prisma/client';
@@ -51,6 +50,14 @@ export interface TenantSettingsView {
 
 type SettingsData = Prisma.TenantSettingsUncheckedUpdateInput;
 
+/**
+ * Who changes the settings: a user of the company, or a Super Admin inside a support session
+ * (ADR-0014 §4; the support session id is written to the company's audit log).
+ */
+export type SettingsActor =
+  | { kind: 'user'; userId: string; tenantId: string }
+  | { kind: 'support'; adminId: string; supportSessionId: string };
+
 /** Comparable, JSON-safe form of a stored value (Decimal → "20.00"). */
 function plain(value: unknown): unknown {
   return Prisma.Decimal.isDecimal(value) ? value.toFixed(2) : value;
@@ -86,7 +93,7 @@ export class TenantSettingsService {
     return this.toView(settings, features);
   }
 
-  updateBooking(principal: UserPrincipal, input: BookingSettingsInput, client: ClientInfo) {
+  updateBooking(actor: SettingsActor, input: BookingSettingsInput, client: ClientInfo) {
     const data: SettingsData = {};
     if (input.advancePercent !== undefined)
       data.advancePercent = new Prisma.Decimal(input.advancePercent);
@@ -96,23 +103,23 @@ export class TenantSettingsService {
     if (input.assignmentBufferMinutes !== undefined)
       data.assignmentBufferMinutes = input.assignmentBufferMinutes;
     if (input.roundingMode !== undefined) data.roundingMode = input.roundingMode;
-    return this.update(principal, data, 'tenant.settings.updated', client);
+    return this.update(actor, data, 'tenant.settings.updated', client);
   }
 
-  updateBranding(principal: UserPrincipal, input: BrandingInput, client: ClientInfo) {
+  updateBranding(actor: SettingsActor, input: BrandingInput, client: ClientInfo) {
     const data: SettingsData = {};
     if (input.primaryColor !== undefined) data.brandPrimaryColor = input.primaryColor;
     if (input.accentColor !== undefined) data.brandAccentColor = input.accentColor;
     if (input.tagline !== undefined) data.tagline = input.tagline;
-    return this.update(principal, data, 'tenant.branding.updated', client);
+    return this.update(actor, data, 'tenant.branding.updated', client);
   }
 
-  updateWebsite(principal: UserPrincipal, input: WebsiteInput, client: ClientInfo) {
+  updateWebsite(actor: SettingsActor, input: WebsiteInput, client: ClientInfo) {
     const data: SettingsData = {};
     if (input.contactPhone !== undefined) data.contactPhone = input.contactPhone;
     if (input.contactEmail !== undefined) data.contactEmail = input.contactEmail;
     if (input.contactAddress !== undefined) data.contactAddress = input.contactAddress;
-    return this.update(principal, data, 'tenant.website.updated', client);
+    return this.update(actor, data, 'tenant.website.updated', client);
   }
 
   // ------------------------------------------------------------------ domains
@@ -141,14 +148,14 @@ export class TenantSettingsService {
   // ------------------------------------------------------------------ helpers
 
   private async update(
-    principal: UserPrincipal,
+    actor: SettingsActor,
     data: SettingsData,
     action: AuditAction,
     client: ClientInfo,
   ): Promise<TenantSettingsView> {
     const tenantId = this.db.tenantId();
     // AccessGuard already ensured the token's tenant is the request's tenant; this is a second check.
-    if (principal.tenantId !== tenantId) throw AppError.notFound();
+    if (actor.kind === 'user' && actor.tenantId !== tenantId) throw AppError.notFound();
     const updated = await this.db.transaction(async (tx) => {
       const before = await this.ensure(tx, tenantId);
       const after = await tx.tenantSettings.update({ where: { tenantId }, data });
@@ -159,15 +166,17 @@ export class TenantSettingsService {
         if (from !== to) changes[field] = { from, to };
       }
       if (Object.keys(changes).length > 0) {
+        const support =
+          actor.kind === 'support' ? { supportSessionId: actor.supportSessionId } : {};
         await this.audit.record(
           {
             action,
             tenantId,
-            actorType: 'USER',
-            actorId: principal.userId,
+            actorType: actor.kind === 'user' ? 'USER' : 'PLATFORM_ADMIN',
+            actorId: actor.kind === 'user' ? actor.userId : actor.adminId,
             entityType: 'tenant_settings',
             entityId: tenantId,
-            changes: changes as Prisma.InputJsonValue,
+            changes: { ...changes, ...support },
             client,
           },
           tx,

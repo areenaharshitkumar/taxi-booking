@@ -36,7 +36,34 @@ export type AuditAction =
   | 'platform.recovery_codes.regenerated'
   | 'tenant.settings.updated'
   | 'tenant.branding.updated'
-  | 'tenant.website.updated';
+  | 'tenant.website.updated'
+  // Phase 5: Super Admin (platform entries; entity = the company concerned)
+  | 'platform.tenant.created'
+  | 'platform.tenant.setup_completed'
+  | 'platform.tenant.updated'
+  | 'platform.tenant.suspended'
+  | 'platform.tenant.reactivated'
+  | 'platform.plan.created'
+  | 'platform.plan.updated'
+  | 'platform.subscription.updated'
+  | 'platform.subscription.cancelled'
+  | 'platform.subscription.payment_recorded'
+  | 'platform.subscription.reminder_sent'
+  | 'platform.subscription.past_due'
+  | 'platform.subscription.expired'
+  | 'platform.override.module_set'
+  | 'platform.override.module_removed'
+  | 'platform.override.limit_set'
+  | 'platform.override.limit_removed'
+  | 'platform.override.feature_set'
+  | 'platform.override.feature_removed'
+  | 'platform.feature_flag.updated'
+  | 'platform.settings.updated'
+  | 'platform.support.started'
+  | 'platform.support.ended'
+  // Phase 5: written to the company's own log, so it can see support access
+  | 'support.session.started'
+  | 'support.session.ended';
 
 export interface AuditEntry {
   action: AuditAction;

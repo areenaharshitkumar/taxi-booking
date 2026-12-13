@@ -107,6 +107,42 @@ export class TenantResolverService {
     }
   }
 
+  /**
+   * Forget cached answers for a company's addresses, including "not found" answers remembered before the
+   * company existed or finished its setup (those entries carry no tenant id, so invalidate() cannot see them).
+   */
+  forgetAddresses(slug: string, hosts: readonly string[]): void {
+    this.cache.delete(`slug:${slug}`);
+    for (const host of hosts) this.cache.delete(`host:${normalizeHost(host)}`);
+  }
+
+  /**
+   * For Super Admin code paths: a company by id, also while its setup is not complete. Never cached,
+   * never used to resolve a request.
+   */
+  async forPlatform(id: string): Promise<(ResolvedTenant & { setupComplete: boolean }) | null> {
+    const tenant = await this.platformDb.tenant.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        slug: true,
+        displayName: true,
+        status: true,
+        setupCompletedAt: true,
+        domains: { where: { isPrimary: true }, select: { host: true }, take: 1 },
+      },
+    });
+    if (!tenant) return null;
+    return {
+      id: tenant.id,
+      slug: tenant.slug,
+      displayName: tenant.displayName,
+      status: tenant.status,
+      primaryHost: tenant.domains[0]?.host ?? `${tenant.slug}.${this.config.TENANT_BASE_DOMAIN}`,
+      setupComplete: tenant.setupCompletedAt !== null,
+    };
+  }
+
   // ------------------------------------------------------------------ lookups (platform role)
 
   private byHost(host: string): Promise<ResolvedTenant | null> {

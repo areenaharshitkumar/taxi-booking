@@ -10,9 +10,15 @@ import { Prisma } from '../generated/prisma/client';
 import { clientInfo } from '../common/request-context';
 import { ApiZodBody, emailField, mobileField, ZodValidationPipe } from '../common/zod';
 import { TENANT_HEADER, TenantResolverService } from './tenant-resolver.service';
-import { TenantSettingsService } from './tenant-settings.service';
+import { type SettingsActor, TenantSettingsService } from './tenant-settings.service';
 
 const atLeastOne = (value: object) => Object.keys(value).length > 0;
+
+const asActor = (user: UserPrincipal): SettingsActor => ({
+  kind: 'user',
+  userId: user.userId,
+  tenantId: user.tenantId,
+});
 const NOTHING_TO_CHANGE = { message: 'Send at least one field to change' };
 
 /** "20", "20.5", "20.50": up to 3 digits and 2 decimals, at most 100. Checked as a decimal, never a float. */
@@ -37,7 +43,7 @@ const singleLine = (max: number) =>
     .max(max)
     .refine((value) => !/[\r\n]/.test(value), 'must be a single line');
 
-const bookingSchema = z
+export const bookingSchema = z
   .strictObject({
     advancePercent: percentField,
     payLaterEnabled: z.boolean(),
@@ -49,7 +55,7 @@ const bookingSchema = z
   .partial()
   .refine(atLeastOne, NOTHING_TO_CHANGE);
 
-const brandingSchema = z
+export const brandingSchema = z
   .strictObject({
     primaryColor: colourField.nullable(),
     accentColor: colourField.nullable(),
@@ -58,7 +64,7 @@ const brandingSchema = z
   .partial()
   .refine(atLeastOne, NOTHING_TO_CHANGE);
 
-const websiteSchema = z
+export const websiteSchema = z
   .strictObject({
     contactPhone: mobileField.nullable(),
     contactEmail: emailField.nullable(),
@@ -114,7 +120,7 @@ export class TenantController {
     @CurrentUser() user: UserPrincipal,
     @Body(new ZodValidationPipe(bookingSchema)) body: z.output<typeof bookingSchema>,
   ) {
-    return { data: await this.settings.updateBooking(user, body, clientInfo(request)) };
+    return { data: await this.settings.updateBooking(asActor(user), body, clientInfo(request)) };
   }
 
   @Patch('branding')
@@ -127,7 +133,7 @@ export class TenantController {
     @CurrentUser() user: UserPrincipal,
     @Body(new ZodValidationPipe(brandingSchema)) body: z.output<typeof brandingSchema>,
   ) {
-    return { data: await this.settings.updateBranding(user, body, clientInfo(request)) };
+    return { data: await this.settings.updateBranding(asActor(user), body, clientInfo(request)) };
   }
 
   @Patch('website')
@@ -140,7 +146,7 @@ export class TenantController {
     @CurrentUser() user: UserPrincipal,
     @Body(new ZodValidationPipe(websiteSchema)) body: z.output<typeof websiteSchema>,
   ) {
-    return { data: await this.settings.updateWebsite(user, body, clientInfo(request)) };
+    return { data: await this.settings.updateWebsite(asActor(user), body, clientInfo(request)) };
   }
 
   @Get('domains')

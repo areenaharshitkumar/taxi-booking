@@ -8,6 +8,7 @@ import { APP_CONFIG, type AppConfig } from './config/env';
 import { HealthModule } from './health/health.module';
 import { MailModule } from './mail/mail.module';
 import { PlansModule } from './plans/plans.module';
+import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
 import { TenancyModule } from './tenancy/tenancy.module';
@@ -29,6 +30,7 @@ export class AppModule {
         AuditModule,
         PlansModule,
         AuthModule,
+        PlatformModule,
         HealthModule,
       ],
       providers: [

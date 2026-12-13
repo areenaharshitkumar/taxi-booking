@@ -6,6 +6,7 @@ import type { App } from 'supertest/types';
 import TestAgent from 'supertest/lib/agent';
 import { AppModule } from '../../src/app.module';
 import { ARGON2_TEST } from '../../src/auth/password/password.service';
+import { totpAt } from '../../src/auth/platform/totp';
 import { configureApp } from '../../src/bootstrap';
 import { type AppConfig, loadConfig } from '../../src/config/env';
 import type { PrismaClient } from '../../src/generated/prisma/client';
@@ -15,6 +16,7 @@ import { RedisService } from '../../src/redis/redis.module';
 import { TenantResolverService } from '../../src/tenancy/tenant-resolver.service';
 import {
   DEMO_PASSWORD,
+  DEMO_SUPER_ADMIN,
   type DemoTenantSlug,
   demoEmail,
   type SeededData,
@@ -196,6 +198,12 @@ export class Browser {
       .send(body ?? {});
   }
 
+  put(path: string, body?: object) {
+    return this.scoped(this.agent.put(path))
+      .set('X-CSRF-Token', this.csrf)
+      .send(body ?? {});
+  }
+
   delete(path: string) {
     return this.scoped(this.agent.delete(path)).set('X-CSRF-Token', this.csrf);
   }
@@ -224,6 +232,31 @@ export async function loginAs(
   const browser = await Browser.open(context, tenantHost(slug));
   await browser.post('/api/v1/auth/login', { email: demoEmail(slug, local), password }).expect(200);
   return browser;
+}
+
+export const ADMIN_HOST = 'admin.localhost';
+
+/**
+ * Logs the demo Super Admin in on the admin host (first login after a reset: password → 2-step setup →
+ * confirm). Returns the logged-in browser and the authenticator secret.
+ */
+export async function loginAsSuperAdmin(
+  context: TestContext,
+): Promise<{ browser: Browser; secret: string }> {
+  await clearRateLimits(context.redis);
+  const browser = await Browser.open(context, ADMIN_HOST);
+  const step1 = await browser
+    .post('/api/v1/platform/auth/login', { email: DEMO_SUPER_ADMIN.email, password: DEMO_PASSWORD })
+    .expect(200);
+  const { challengeId, next } = (step1.body as { data: { challengeId: string; next: string } })
+    .data;
+  if (next !== 'TOTP_SETUP') throw new Error(`expected a first login, got ${next}`);
+  const setup = await browser.post('/api/v1/platform/auth/totp/setup', { challengeId }).expect(200);
+  const { secret } = (setup.body as { data: { secret: string } }).data;
+  await browser
+    .post('/api/v1/platform/auth/totp/confirm', { challengeId, code: totpAt(secret, Date.now()) })
+    .expect(200);
+  return { browser, secret };
 }
 
 /** Parses Set-Cookie headers into { name: { value, attributes } } for assertions. */

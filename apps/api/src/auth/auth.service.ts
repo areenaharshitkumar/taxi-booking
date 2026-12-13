@@ -593,9 +593,9 @@ export class AuthService {
   async invite(
     tenant: ResolvedTenant,
     input: { email: string; name: string; roleKey: SystemRoleKey },
-    invitedBy: { actorType: 'USER' | 'PLATFORM_ADMIN'; actorId: string },
+    invitedBy: { actorType: 'USER' | 'PLATFORM_ADMIN'; actorId: string; supportSessionId?: string },
     client: ClientInfo,
-  ): Promise<{ userId: string }> {
+  ): Promise<{ userId: string; emailSent: boolean }> {
     const result = await this.db.transaction(async (tx) => {
       const existing = await tx.user.findFirst({
         where: { tenantId: tenant.id, email: input.email, deletedAt: null },
@@ -630,14 +630,18 @@ export class AuthService {
           actorId: invitedBy.actorId,
           entityType: 'user',
           entityId: user.id,
-          changes: { role: input.roleKey },
+          changes: {
+            role: input.roleKey,
+            ...(invitedBy.supportSessionId ? { supportSessionId: invitedBy.supportSessionId } : {}),
+          },
           client,
         },
         tx,
       );
       return { userId: user.id, token };
     });
-    await this.mail.send(
+    // The invitation exists now; a mail problem is reported to the caller (it can be re-sent), not thrown.
+    const emailSent = await this.mail.sendAndLogFailure(
       authEmails.invite({
         to: input.email,
         name: input.name,
@@ -645,8 +649,9 @@ export class AuthService {
         link: this.link(tenant, 'accept-invite', result.token),
         hours: INVITE_TOKEN_HOURS,
       }),
+      client.requestId,
     );
-    return { userId: result.userId };
+    return { userId: result.userId, emailSent };
   }
 
   /** The invited person chooses a password; the account becomes ACTIVE and the email counts as verified. */
