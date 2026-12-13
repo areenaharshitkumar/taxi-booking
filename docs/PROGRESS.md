@@ -6,7 +6,7 @@
 | 1 | Requirements & Architecture (docs only) | ✅ DONE (9 documents + 10 ADRs) | ✅ "PHASE 1 APPROVED" — 2026-12-12 |
 | 2 | Repository & Dev Setup | ✅ DONE | ✅ "PHASE 2 APPROVED" — 2026-12-12 |
 | 3 | Database & Authentication | ✅ DONE (428 tests) | ✅ "PHASE 3 APPROVED" — 2026-12-12 |
-| 4 | Multi-Tenant Foundation | ✅ DONE (509 tests, isolation proof) | ⏳ waiting for "PHASE 4 APPROVED" |
+| 4 | Multi-Tenant Foundation | ✅ DONE (509 tests, isolation proof) | ✅ "PHASE 4 APPROVED" — 2026-12-13 |
 | 5 | Super Admin | NOT STARTED | — |
 | 6 | Taxi Owner Dashboard | NOT STARTED | — |
 | 7 | Fleet & Driver Management | NOT STARTED | — |
@@ -19,7 +19,7 @@
 | 14 | Production Deployment | NOT STARTED | — |
 | 15 | Flutter Mobile Apps | NOT STARTED | — |
 
-## Last session summary (2026-12-13, Phase 4: Multi-Tenant Foundation) — ⏳ waiting for approval
+## Last session summary (2026-12-13, Phase 4: Multi-Tenant Foundation) — ✅ approved ("PHASE 4 APPROVED")
 Plan approved by the owner ("OK, defaults theek hain, Phase 4 shuru karo"): separate platform DB role, reserved
 subdomains, branding = colours + tagline + contact (logo Phase 6), plan-module checks in Phase 5.
 Commits: `db99795` (ADR-0013), `b6f2f01` (RLS + tenancy code), `455d6cf` (isolation tests), plus the docs commit.
@@ -53,15 +53,17 @@ Real API checked by hand: `bareilly.localhost` and `demo2.localhost` each show o
 
 **GitHub:** Phase 4 commits are **not pushed yet**. CI result of the Phase 3 commits: still to be confirmed by the owner.
 
+**Owner approval (2026-12-13):** "PHASE 4 APPROVED", after testing both companies in the browser and in Swagger
+(test steps given in chat, also in `LOCAL_SETUP_WINDOWS.md` §8). Q-P4-1 and Q-P4-2: the suggested defaults stay.
+
 ## Next step
-1. Owner: read the proof summary, try the two company addresses (`LOCAL_SETUP_WINDOWS.md` §8), answer Q-P4-1 and Q-P4-2
-   (defaults are in place), then write **"PHASE 4 APPROVED"**.
-2. Owner: `git push origin main`, then check the 3 CI jobs on GitHub → Actions (the CI now also creates `taxi_platform`).
-3. **Phase 5: Super Admin.** Claude presents the plan first: tenant create/suspend (uses `invalidate()`), plans + modules
-   (module checks in `AccessGuard`), subscriptions with trial, feature switches/overrides screen, support session (T20).
+1. Owner: `git push origin main`, then check the 3 CI jobs on GitHub → Actions (the CI now also creates `taxi_platform`).
+   The CI result of the Phase 3 commits is confirmed by the same run.
+2. **Phase 5: Super Admin.** Claude presents the plan first (no code before the owner's OK): tenant create/suspend
+   (uses `invalidate()`), plans + modules (module checks in `AccessGuard`), subscriptions with trial, feature
+   switches/overrides, support session (T20).
 
 ## Open questions
-- Q-P4-1 (limits for lead time and buffer time) and Q-P4-2 (feature switch default) — `docs/BUSINESS_QUESTIONS.md`.
 - `docs/09-RISKS-ASSUMPTIONS.md` §3 (Q1–Q12): still open, needed in later phases.
 - Audit-log retention: 3 years proposed, waiting for the owner's CA.
 - Production email provider: chosen only with owner approval (Phase 14).

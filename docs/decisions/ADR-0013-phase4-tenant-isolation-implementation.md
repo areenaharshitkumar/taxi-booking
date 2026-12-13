@@ -1,6 +1,6 @@
 # ADR-0013: Phase 4 implementation choices (multi-tenant foundation)
 
-- **Status:** Proposed (Phase 4 plan accepted by the owner, "OK, defaults theek hain", 2026-12-13). Becomes Accepted with "PHASE 4 APPROVED".
+- **Status:** Accepted ("PHASE 4 APPROVED", 2026-12-13)
 - **Date:** 2026-12-13
 - **Builds on:** ADR-0002 (shared DB + RLS), ADR-0003 (tenant resolution), ADR-0012 (Phase 3 database & auth)
 
