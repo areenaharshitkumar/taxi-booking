@@ -88,7 +88,8 @@ path (a separate platform role, or `SECURITY DEFINER` functions); this ADR fixes
 - **Session-level `SET app.tenant_id`:** leaks between requests through the connection pool. Rejected.
 
 ## Consequences
-- Every tenant query runs inside a transaction (one extra statement per transaction). See `docs/PHASE4_ISOLATION_PROOF.md` for the measured cost.
+- Every tenant query runs inside a transaction (one extra statement per transaction). Measured on localhost: about 0.45 ms
+  extra per transaction, roughly 1–2 ms per API request (`docs/PHASE4_ISOLATION_PROOF.md` §5).
 - Owner must re-run `npm run setup:env` and `npm run db:setup` once (new `PLATFORM_DATABASE_URL`, new role),
   then `npm run db:migrate`.
 - Migrations now name three roles (`taxi_app`, `taxi_platform`, `taxi_migrator`); `db:setup` must run before `db:migrate` on a new machine.

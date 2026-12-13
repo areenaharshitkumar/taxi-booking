@@ -652,14 +652,23 @@ erDiagram
 
 ## 9. Which tables are tenant-owned (RLS)
 
+> **Implemented in Phase 4** (migration `20261213072834_tenant_isolation`, ADR-0013). The tests in
+> `apps/api/test/rls.e2e-spec.ts` read this list from the database itself and fail if a table with `tenant_id` lacks RLS.
+
 | Group | Tables | `tenant_id` + RLS? |
 |---|---|---|
-| Platform | `tenants`, `subscription_plans`, `plan_modules`, `modules`, `permissions`, `platform_settings`, `platform_admins`, `platform_admin_recovery_codes` | **No**: platform tables, Super Admin code only (`permissions` and `modules` are read-only catalogues) |
-| Platform about a tenant | `tenant_domains`, `tenant_subscriptions`, `subscription_payments`, `tenant_feature_overrides` | Yes. Tenants may only **read** their own rows; only the Super Admin writes them. |
-| Tenant | all other tables (settings, pages, users, roles, sessions, fleet, drivers, customers, pricing, routes, quotes, bookings, trips, payments, invoices, notifications, sequences, idempotency keys) | **Yes** |
-| Mixed | `audit_logs`, `auth_sessions` | Yes. Rows with a null `tenant_id` (platform actions or admin sessions) are visible only to platform code. |
+| Platform | `subscription_plans`, `plan_modules`, `modules`, `permissions`, `platform_settings`, `platform_feature_flags`, `platform_admins`, `platform_admin_recovery_codes` | **No**: platform tables. `modules`, `permissions` and `platform_feature_flags` are read-only for the app; the Super Admin tables are reachable only by the platform role. |
+| Tenants | `tenants` | RLS on `id`: the app role reads **only its own** row; the platform role reads all. |
+| Platform about a tenant | `tenant_domains`, `tenant_feature_overrides` (now); `tenant_subscriptions`, `subscription_payments` (Phase 5) | Yes. Tenants may only **read** their own rows; only the Super Admin writes them. |
+| Tenant | all other tables (`tenant_settings`, users, roles, `role_permissions`, `user_roles`, `auth_tokens`; later pages, fleet, drivers, customers, pricing, routes, quotes, bookings, trips, payments, invoices, notifications, sequences, idempotency keys) | **Yes** |
+| Mixed | `audit_logs`, `auth_sessions`, `refresh_tokens` | Yes. Tenant rows for the app role (current tenant only); rows with a null `tenant_id` (platform actions, Super Admin sessions) only for the platform role. `refresh_tokens.tenant_id` is copied from its session by a trigger. |
 
-Tenant lookup by host (`tenant_domains`) happens **before** a tenant is known. It runs through one narrow, read-only platform function, not through general queries.
+Tenant lookup by host (`tenant_domains`) happens **before** a tenant is known. It uses the separate, read-only
+**platform database role** `taxi_platform` (ADR-0013), which can read tenants and domains but no tenant data.
+
+**Phase 4 table changes:** `tenant_settings` (1:1 with `tenants`; booking settings, brand colours, tagline and website
+contact as typed columns instead of the `branding`/`website` jsonb of `05` §3.1), `platform_feature_flags`
+(key, enabled, description), `tenant_feature_overrides` (as in `05`), `refresh_tokens.tenant_id`.
 
 ## 10. Master-list coverage check
 All 24 tables from `PROJECT_MASTER_INSTRUCTION.md` §7 are present:

@@ -370,8 +370,7 @@ CREATE POLICY tenant_isolation ON bookings
 
 - **How the tenant is set per request:** the API opens a transaction and runs `SELECT set_config('app.tenant_id', $1, true)` (`true` = only for this transaction) before any query. The value comes from the server-resolved tenant (ADR-0003), never from the request body.
 - **No tenant set → zero rows.** `current_setting(..., true)` returns NULL, and `tenant_id = NULL` is never true. A forgotten context fails safe: nothing is shown, nothing is leaked.
-- **Platform tables** (`tenants`, `subscription_plans`, …) are reached only by Super Admin code paths using a separate platform DB role, or `SECURITY DEFINER` functions with narrow, reviewed SQL:
-  - `resolve_tenant_by_host(host)` returns only `id`, `slug` and `status` for the tenant resolver.
+- **Platform tables** (`tenants`, `subscription_plans`, …) are reached only by Super Admin code paths using a separate platform DB role. **Decided in Phase 4 (ADR-0013):** the role `taxi_platform` (no BYPASSRLS, no access to tenant data) is used, and there are **no** `SECURITY DEFINER` functions. The tenant resolver reads `tenant_domains` and `tenants` through this role.
   - The Super Admin "read tenant data" feature sets `app.tenant_id` to the tenant being viewed, plus `app.platform_admin_id` for auditing. It does not bypass RLS.
 - **Tenant read-only rows** (`tenant_subscriptions` etc.): `taxi_app` has SELECT only, scoped by policy. Inserts and updates go through the platform role.
 - **Tests (Phase 4):** for every tenant table, automated tests assert that with tenant A's context, tenant B's rows cannot be selected, inserted, updated or deleted, and that no context returns zero rows.

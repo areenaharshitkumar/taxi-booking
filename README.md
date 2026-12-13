@@ -46,6 +46,11 @@ You need Windows, the VS Code editor, and about 30 minutes the first time.
    - Website: http://localhost:3000, which should show **API status: Online**
    - API health check: http://localhost:4000/api/v1/health
    - API documentation (Swagger): http://localhost:4000/api/docs
+   - The two demo companies' public data (Phase 4): http://bareilly.localhost:4000/api/v1/tenant/public-profile
+     and http://demo2.localhost:4000/api/v1/tenant/public-profile
+
+**Already set up before Phase 4?** Run once: `npm run setup:env`, `npm run db:setup`, `npm run db:migrate`,
+`npm run db:seed` (details: `docs/LOCAL_SETUP_WINDOWS.md` §7).
 
 ---
 

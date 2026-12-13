@@ -243,7 +243,7 @@ Every row runs in CI with **two seeded tenants (A and B)**. A test passes only i
 |---|---|
 | 2 | `.env` validation, gitignore, CI with lint/typecheck/tests, `npm audit`, secret scan, Dependabot, security headers skeleton |
 | 3 | argon2id, sessions, refresh rotation, lockout, rate limits, CSRF, deny-by-default guard, auth audit events, authorization test matrix, **Super Admin TOTP + recovery codes + break-glass command** |
-| 4 | RLS + DB roles, composite FKs, tenant resolver, isolation test matrix T1–T20 |
+| 4 | RLS + DB roles, composite FKs, tenant resolver, isolation test matrix T1–T20. **Built 2026-12-13** (ADR-0013); results and the rows that wait for later modules: `docs/PHASE4_ISOLATION_PROOF.md` |
 | 5–12 | Each module adds its rows to both matrices. Money controls (Phase 11). Upload controls (Phase 7, Later). |
 | 13 | Full audit: OWASP Top 10 review, dependency audit, re-run of all matrices, header/CSP check, backup/restore plan, report `13-SECURITY-AUDIT-REPORT.md` |
 | 14 | Network/firewall, TLS, backups, monitoring, production secrets, restore test |

@@ -94,6 +94,21 @@ Owner chose "Route table + manual":
 - Google Maps remains a future provider behind `DistanceProvider` (Coming soon).
 See ADR-0008.
 
+## Phase 4 (multi-tenant foundation) — 2026-12-13
+Decided by the owner ("OK, defaults theek hain"):
+- ✅ Separate database role for platform data (`taxi_platform`).
+- ✅ Reserved subdomains, never a company: admin, www, api, app, mail, support, help, static, assets, cdn, status, billing.
+- ✅ Branding now = colours + tagline + contact details. **Logo upload in Phase 6.**
+- ✅ Plan-module checks ("not in your plan") are enforced in Phase 5, together with subscription plans.
+
+Open (defaults are already in place and can be changed with one migration):
+- **Q-P4-1 Limits for two settings.** Website minimum lead time: allowed 0 minutes – 7 days (default 2 hours). Buffer time
+  between trips: allowed 0 – 24 hours (default 60 minutes). These upper limits are technical safety limits chosen by Claude.
+  *Suggested default: keep them.*
+- **Q-P4-2 Feature switches.** When the platform turns a service on (e.g. online payment), every company gets it unless the
+  Super Admin switches it off for that company. Alternative: companies stay off until switched on one by one.
+  *Suggested default: on for all, off per company when needed.*
+
 ## Platform name ideas (for owner to choose later)
 Working name stays "TaxiPlatform". Ideas below are original suggestions only — owner must check trademark (ipindia.gov.in) and domain availability before choosing:
 SawariDesk · FleetSetu · RahiCloud · GaadiGrid · SafarSetu · CabKhata · PahiyaHQ · ManzilOS · Raahdari

@@ -6,7 +6,7 @@
 | 1 | Requirements & Architecture (docs only) | ✅ DONE (9 documents + 10 ADRs) | ✅ "PHASE 1 APPROVED" — 2026-12-12 |
 | 2 | Repository & Dev Setup | ✅ DONE | ✅ "PHASE 2 APPROVED" — 2026-12-12 |
 | 3 | Database & Authentication | ✅ DONE (428 tests) | ✅ "PHASE 3 APPROVED" — 2026-12-12 |
-| 4 | Multi-Tenant Foundation | NOT STARTED | — |
+| 4 | Multi-Tenant Foundation | ✅ DONE (509 tests, isolation proof) | ⏳ waiting for "PHASE 4 APPROVED" |
 | 5 | Super Admin | NOT STARTED | — |
 | 6 | Taxi Owner Dashboard | NOT STARTED | — |
 | 7 | Fleet & Driver Management | NOT STARTED | — |
@@ -19,62 +19,53 @@
 | 14 | Production Deployment | NOT STARTED | — |
 | 15 | Flutter Mobile Apps | NOT STARTED | — |
 
-## Last session summary (2026-12-12, Phase 3: Database & Authentication) — ✅ APPROVED
-Plan approved by the owner ("ok", full roadmap scope: CSRF, lockout, email verification, Super Admin TOTP).
-Commits: `c1c5a1a` (database), `c183405` (auth), `b52605b` (tests + CI), `6308adf` (docs),
-`6d21c09` (Indian mobile rule), `9781a9e` (approval recorded), plus this progress update.
+## Last session summary (2026-12-13, Phase 4: Multi-Tenant Foundation) — ⏳ waiting for approval
+Plan approved by the owner ("OK, defaults theek hain, Phase 4 shuru karo"): separate platform DB role, reserved
+subdomains, branding = colours + tagline + contact (logo Phase 6), plan-module checks in Phase 5.
+Commits: `db99795` (ADR-0013), `b6f2f01` (RLS + tenancy code), `455d6cf` (isolation tests), plus the docs commit.
 
-**What we built**
-1. **Database** (`prisma/`, ADR-0012):
-   - Prisma 7.10.1 schema + first migration: tenants, tenant_domains, modules, permissions, platform_admins,
-     recovery codes, users, roles, role_permissions, user_roles, auth_sessions, refresh_tokens, auth_tokens, audit_logs.
-   - Composite tenant-safe foreign keys, partial unique indexes, CHECK constraints, catalogue (11 modules, 49 permissions).
-   - Two DB roles via `npm run db:setup`: `taxi_migrator` (owns tables) and `taxi_app` (the API: audit log append-only,
-     catalogue read-only, no DDL, no migration history). Databases `taxi_dev`, `taxi_test`, `taxi_shadow`.
-   - Dev seed (`npm run db:seed`): 2 fake companies (`bareilly`, `demo2`), one user per role, one Super Admin.
-     All demo passwords are the fake `DevOnly-Taxi-2026!`.
-2. **Authentication** (`apps/api/src/auth`):
-   - Tenant users: login, lockout (5 wrong → 15 min), refresh-token rotation with reuse detection, logout / logout-all,
-     own sessions list/revoke, register + email verification, resend, forgot/reset password, accept invite, `GET /auth/me`.
-     Mobile OTP → `501 NOT_ENABLED` (coming soon).
-   - Super Admin: password + mandatory authenticator code (QR setup, 10 recovery codes, replay protection, 8 h hard
-     session end), regenerate codes, move to new phone, break-glass command (`docs/RUNBOOK_BREAK_GLASS.md`).
-   - Security: argon2id, offline common-password list, httpOnly cookies, CSRF, Redis rate limits, deny-by-default
-     `AccessGuard` with permissions, token/tenant match (404), request ids, documented error format, audit log for
-     every auth event, `GET /health/ready`.
-   - Validation: Indian mobile = 10 digits starting 6, 7, 8 or 9 (also with +91), else rejected; foreign numbers need `+`.
-3. **Tests:** 428 (unit, database-as-app-role, API, authorization matrix 6 roles × 49 permissions, Super Admin 2-step,
-   mobile rule). They use `taxi_test` and Redis DB 1 only, never the demo data.
-4. **CI:** PostgreSQL 17 + Redis 7 containers, per-run random passwords, `db:setup`, migration drift check.
-5. **Docs:** ADR-0012 (accepted), `ASSET_LICENSES.md`, `RUNBOOK_BREAK_GLASS.md`, `LOCAL_SETUP_WINDOWS.md` §6 (database)
-   and §8 (trying the login), README, INTEGRATIONS, BUSINESS_QUESTIONS D3. `npm run doctor` now logs in to PostgreSQL.
+**What we built** (ADR-0013)
+1. **Database lock (RLS):** `FORCE ROW LEVEL SECURITY` on every table with `tenant_id` and on `tenants`; per-role policies;
+   `current_tenant_id()` (missing or empty setting → no rows); explicit grants per table (the old "CRUD on every new table"
+   default is gone); `refresh_tokens.tenant_id` copied from the session by a trigger; reserved subdomains blocked by a CHECK.
+2. **Three DB roles:** `taxi_app` (company data, one company at a time), new `taxi_platform` (finding the company from the
+   address + Super Admin; no company data), `taxi_migrator` (owner, migrations/seed; now BYPASSRLS, never used by the API).
+3. **Tenant resolution:** strict host allow-list (`*.localhost` companies, `localhost`/`127.0.0.1` API hosts with
+   `X-Tenant`, `admin.localhost`); unknown/reserved hosts → 404 on every route; `X-Tenant` of another company → 404 + log;
+   Super Admin area → 404 on company sites; 30-second lookup cache with `invalidate()`.
+4. **Tenant context + `TenantDb`:** Node `AsyncLocalStorage`; every company query runs in a transaction that first sets
+   `app.tenant_id` (transaction-local). Login, sessions, roles and audit moved onto `TenantDb` / `PlatformDb`.
+5. **New tables + API:** `tenant_settings`, `platform_feature_flags` (all OFF), `tenant_feature_overrides`.
+   `GET /tenant/public-profile` (public), `GET|PATCH /tenant/settings`, `PATCH /tenant/branding`, `PATCH /tenant/website`,
+   `GET /tenant/domains[/:id]`, all permission-checked and audited.
+6. **Tests:** 81 new (509 total): database-level matrix over every tenant table, API attacks T1–T9, T15, T17–T19, host
+   allow-list, settings/permissions, unit tests. A deliberately broken policy on the test DB was caught by 7 tests.
+   Proof: `docs/PHASE4_ISOLATION_PROOF.md`.
+7. **Docs:** ADR-0013, proof report, LOCAL_SETUP_WINDOWS (§6, §7 update steps, §8 two companies side by side), README,
+   INTEGRATIONS (feature switches), 04 §9, 05 §4, 07 §18, BUSINESS_QUESTIONS (Phase 4).
 
-**Verification (2026-12-12):** `npm run check` → format ✅, lint ✅, typecheck ✅, build ✅, tests **428/428** ✅.
-`npm audit --omit=dev` → 0 vulnerabilities (`effect` pinned to ^3.22.6 inside the Prisma CLI).
+**Verification (2026-12-13):** `npm run check` → format ✅, lint ✅, typecheck ✅, build ✅, tests **509/509** ✅.
+Real API checked by hand: `bareilly.localhost` and `demo2.localhost` each show only their own company; `www.localhost`,
+`evil.example` and `X-Tenant: demo2` on the bareilly site → 404; `/health/ready` OK with both DB roles.
 
-**Owner decisions this session**
-- Phase 3 scope = full roadmap scope.
-- OK to install the npm packages and to create the local databases/roles.
-- Q-P3-1 (default role bundles), Q-P3-2 (unverified customers may log in and book), Q-P3-3 (mobile format): approved.
-- New rule: Indian mobile must be 10 digits starting 6–9.
-- **"PHASE 3 APPROVED"** (2026-12-12).
+**Done on the owner's PC (with the approved plan):** `npm run setup:env` (added `PLATFORM_DATABASE_URL`, `API_HOSTS`),
+`npm run db:setup` (created `taxi_platform`), `npm run db:migrate`, `npm run db:seed`. `npm run doctor`: all OK.
 
-**GitHub:** commits up to `6d21c09` were pushed by the owner. The approval commit and this progress update are not
-pushed yet (Claude's push is blocked by a permission check, so the owner pushes). CI result of the pushed commits:
-not yet confirmed (the `gh` tool is not installed here); the owner checks it on GitHub → Actions.
+**GitHub:** Phase 4 commits are **not pushed yet**. CI result of the Phase 3 commits: still to be confirmed by the owner.
 
 ## Next step
-1. Owner: `git push origin main`, then confirm all 3 CI jobs are green (checks, dependency audit, secret scan).
-   The secret scan is the first run with the common-password list (allow-listed in `.gitleaks.toml`).
-2. **Phase 4: Multi-Tenant Foundation.** Claude presents the plan first and waits for the owner's OK:
-   RLS policies on all tenant tables, per-request tenant context in Prisma, strict host resolution with `*.localhost`,
-   tenant settings and feature flags, isolation test matrix T1–T20 (`07` §17).
+1. Owner: read the proof summary, try the two company addresses (`LOCAL_SETUP_WINDOWS.md` §8), answer Q-P4-1 and Q-P4-2
+   (defaults are in place), then write **"PHASE 4 APPROVED"**.
+2. Owner: `git push origin main`, then check the 3 CI jobs on GitHub → Actions (the CI now also creates `taxi_platform`).
+3. **Phase 5: Super Admin.** Claude presents the plan first: tenant create/suspend (uses `invalidate()`), plans + modules
+   (module checks in `AccessGuard`), subscriptions with trial, feature switches/overrides screen, support session (T20).
 
 ## Open questions
-- None blocking Phase 4.
+- Q-P4-1 (limits for lead time and buffer time) and Q-P4-2 (feature switch default) — `docs/BUSINESS_QUESTIONS.md`.
 - `docs/09-RISKS-ASSUMPTIONS.md` §3 (Q1–Q12): still open, needed in later phases.
 - Audit-log retention: 3 years proposed, waiting for the owner's CA.
 - Production email provider: chosen only with owner approval (Phase 14).
+
 ## Notes / known items
 - **Git identity (owner rule, 2026-12-12):** new commits use the repo-local identity `Harshit Kumar <37984363+areenaharshitkumar@users.noreply.github.com>` (GitHub noreply; set with `git config --local`, global config untouched). Commits pushed up to `7af55ef` carry `areenaharshitkumar@gmail.com` and must **not** be rewritten. **If the repo is ever to be made public, first present a plan to rewrite that history email to the noreply address, and wait for the owner's OK.**
 - `npm audit` shows moderate issues only in **development tools** (Jest's `glob`/`minimatch`); production dependencies: 0 vulnerabilities.
@@ -84,6 +75,11 @@ not yet confirmed (the `gh` tool is not installed here); the owner checks it on 
 - Plan B services do **not** start with Windows: run `npm run services:start` after every PC restart.
 - Claude Code should now be started from the `taxi-saas-kit` folder (so `CLAUDE.md` loads automatically).
 - `npm test` needs PostgreSQL and Redis running (`npm run services:start`). Tests only use `taxi_test` and Redis DB 1.
+- Phase 4: tenant code must use `TenantDb.transaction()`; `PrismaService` used directly sees no company rows (by design).
+  Platform code uses `PlatformDb`. Work outside a request (jobs, scripts) runs inside `runAsTenant(tenant, …)`.
+- Phase 4: a new company table needs, in the same migration: `tenant_id`, `UNIQUE (tenant_id, id)`, composite FKs,
+  ENABLE + FORCE RLS, a `taxi_app` policy and explicit grants. `rls.e2e-spec.ts` fails if RLS is missing.
+- A PC set up before Phase 4 needs once: `npm run setup:env`, `db:setup`, `db:migrate`, `db:seed` (done on the owner's PC).
 - npm 11 "allow-scripts" warnings for `argon2` / `@prisma/engines` are harmless: both work without their install scripts (argon2 ships prebuilt binaries; Prisma fetches its engine on first use). Checked on Windows; CI checks Linux.
 
 ## How to run the project
@@ -95,6 +91,7 @@ npm run db:migrate       # only after pulling new migrations
 npm run dev              # API + website; stop with Ctrl + C
 ```
 Open: http://localhost:3000 (website) · http://localhost:4000/api/v1/health · http://localhost:4000/api/docs (Swagger) · http://localhost:8025 (Mailpit inbox).
+Two demo companies (Phase 4): http://bareilly.localhost:4000/api/v1/tenant/public-profile · http://demo2.localhost:4000/api/v1/tenant/public-profile
 
 Demo data: `npm run db:seed` (fake data; prints the logins; every demo password is `DevOnly-Taxi-2026!`; also unlocks demo accounts).
 Try login, password reset and Super Admin 2-step in Swagger: `docs/LOCAL_SETUP_WINDOWS.md` §8.

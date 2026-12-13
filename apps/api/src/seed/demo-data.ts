@@ -91,7 +91,7 @@ export async function seedDemoData(
     await db.tenantSettings.upsert({
       where: { tenantId: tenant.id },
       create: { tenantId: tenant.id, tagline: demo.tagline, brandPrimaryColor: demo.color },
-      update: {},
+      update: { tagline: demo.tagline, brandPrimaryColor: demo.color },
     });
     const roleIds = await ensureSystemRoles(db, tenant.id);
 

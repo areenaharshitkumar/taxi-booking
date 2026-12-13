@@ -187,12 +187,15 @@ It must say `OK` and show a Redis version of 6.2 or higher.
 PostgreSQL must be running. These three commands only touch the databases on your own PC.
 
 ```powershell
-npm run db:setup     # creates the users taxi_migrator + taxi_app and the databases taxi_dev, taxi_test, taxi_shadow
+npm run db:setup     # creates the users taxi_migrator, taxi_app, taxi_platform and the databases taxi_dev, taxi_test, taxi_shadow
 npm run db:migrate   # creates/updates the tables in taxi_dev
 npm run db:seed      # FAKE demo data: 2 taxi companies, one user per role, a Super Admin
 ```
 
 - `db:setup` uses the passwords already in `.env` (never printed). Running it again is safe.
+- The three database users (ADR-0013): `taxi_migrator` owns the tables (migrations, demo seed), `taxi_app` is what the
+  API uses for company data (Row Level Security: it only ever sees ONE company at a time), `taxi_platform` is what the
+  API uses to find a company from the web address and for the Super Admin login. The names are fixed.
 - `db:seed` prints the demo logins. **Every demo account uses the fake password `DevOnly-Taxi-2026!`.**
   Running it again resets the demo passwords and unlocks the demo accounts.
 - The automated tests use `taxi_test` and Redis database 1, so they never touch your demo data.
@@ -204,7 +207,18 @@ npm run db:seed      # FAKE demo data: 2 taxi companies, one user per role, a Su
 ```powershell
 npm run doctor
 ```
-All lines must say `OK`. The `postgres` line now also logs in as `taxi_app` and checks the tables exist.
+All lines must say `OK`. The `postgres` line logs in as `taxi_app` **and** `taxi_platform` and checks that all
+migrations were applied.
+
+### Updating an existing setup to Phase 4 (once)
+If your PC was set up before Phase 4 (2026-12-13), run these once, in this order:
+```powershell
+npm run setup:env    # adds PLATFORM_DATABASE_URL and API_HOSTS to .env (existing values are not changed)
+npm run db:setup     # creates the new database user taxi_platform
+npm run db:migrate   # adds Row Level Security, tenant settings and feature switches
+npm run db:seed      # refreshes the demo data (demo taglines and colours)
+npm run doctor       # every line must say OK
+```
 
 ---
 
@@ -222,11 +236,26 @@ Open:
 - API documentation (Swagger): http://localhost:4000/api/docs
 - Email inbox (Mailpit): http://localhost:8025
 
+### Seeing the two demo companies side by side (Phase 4)
+Chrome, Edge and Firefox open `*.localhost` addresses on your own PC without any extra setting. With `npm run dev`
+running, open these two in separate tabs:
+- http://bareilly.localhost:4000/api/v1/tenant/public-profile → "Demo Taxi Co.", blue colour, its own tagline
+- http://demo2.localhost:4000/api/v1/tenant/public-profile → "Second Demo Cabs", a different colour and tagline
+
+Each address shows only its own company. Try also:
+- http://www.localhost:4000/api/v1/tenant/public-profile → **404** (reserved name, never a company)
+- http://nosuchcompany.localhost:4000/api/v1/tenant/public-profile → **404** (unknown company)
+
+The website pages for each company come in Phase 10; this is the data they will use.
+
 ### Trying the login (Phase 3, before the login pages exist)
 1. Open Swagger: http://localhost:4000/api/docs
 2. Run **GET /api/v1/auth/csrf** and copy `csrfToken`.
 3. Click **Authorize**: put the token in **csrf** (X-CSRF-Token) and `bareilly` in **tenant** (X-Tenant).
 4. Run **POST /api/v1/auth/login** with `owner@demo-bareilly.test` / `DevOnly-Taxi-2026!`, then **GET /api/v1/auth/me**.
+   Phase 4: also try **GET /api/v1/tenant/settings** and **PATCH /api/v1/tenant/branding** (e.g. `{"tagline": "My test"}`).
+   Now change the tenant in **Authorize** to `demo2` and repeat GET /api/v1/tenant/settings: the answer is **404**,
+   because the login belongs to `bareilly` (tenant isolation).
 5. **Forgot password:** POST /api/v1/auth/forgot-password, open Mailpit, copy the part after `#token=` into POST /api/v1/auth/reset-password.
 6. **Super Admin:** POST /api/v1/platform/auth/login (`superadmin@taxiplatform.test`) → POST /platform/auth/totp/setup with the `challengeId` → paste the `qrCodeDataUrl` into a new browser tab and scan it with an authenticator app (Google/Microsoft Authenticator, Aegis…) → POST /platform/auth/totp/confirm with the 6-digit code. The 10 recovery codes are shown **once**.
 
