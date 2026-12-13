@@ -3,6 +3,7 @@ import type { EffectiveAccess, ModuleKey, PaymentView, SubscriptionView } from '
 import { fromDbDate, fromDbDateOrNull } from '../common/dates';
 import type { Prisma } from '../generated/prisma/client';
 import type { Db } from '../prisma/prisma.service';
+import type { SubscriptionDates } from '../subscriptions/lifecycle';
 import { FeatureFlagsService } from '../tenancy/feature-flags.service';
 import { TenantDb } from '../tenancy/tenant-db.service';
 import { effectiveLimits, effectiveModules, enabledModuleSet } from './access-rules';
@@ -48,6 +49,18 @@ export const paymentSelect = {
   coversUntil: true,
   createdAt: true,
 } as const satisfies Prisma.SubscriptionPaymentSelect;
+
+export function datesOf(row: SubscriptionRow): SubscriptionDates {
+  return {
+    status: row.status,
+    billingCycle: row.billingCycle,
+    trialEndsOn: fromDbDateOrNull(row.trialEndsOn),
+    periodStart: fromDbDateOrNull(row.periodStart),
+    periodEnd: fromDbDateOrNull(row.periodEnd),
+    graceEndsOn: fromDbDateOrNull(row.graceEndsOn),
+    graceDays: row.graceDays,
+  };
+}
 
 export function toSubscriptionView(row: SubscriptionRow): SubscriptionView {
   return {

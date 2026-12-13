@@ -1,9 +1,10 @@
-// Starts the API and the website together in one terminal (no extra dependencies).
+// Starts the API, the background worker and the website together in one terminal (no extra dependencies).
 // Usage: npm run dev        Stop: Ctrl + C
 import { spawn } from 'node:child_process';
 
 const apps = [
   { name: 'api', script: 'dev:api', color: '\x1b[36m' },
+  { name: 'worker', script: 'dev:worker', color: '\x1b[33m' },
   { name: 'web', script: 'dev:web', color: '\x1b[35m' },
 ];
 const reset = '\x1b[0m';

@@ -9,10 +9,11 @@ import type {
 import { AuditService } from '../audit/audit.service';
 import type { AdminPrincipal } from '../auth/principal';
 import { AppError } from '../common/app-error';
-import { fromDbDateOrNull, todayIn, toDbDate } from '../common/dates';
+import { todayIn, toDbDate } from '../common/dates';
 import type { ClientInfo } from '../common/request-context';
 import { Prisma } from '../generated/prisma/client';
 import {
+  datesOf,
   paymentSelect,
   type SubscriptionRow,
   subscriptionSelect,
@@ -20,7 +21,7 @@ import {
   toSubscriptionView,
 } from '../plans/plan-access.service';
 import { PlatformDb } from '../prisma/platform-db.service';
-import { type SubscriptionDates, suggestNextPeriod } from '../subscriptions/lifecycle';
+import { suggestNextPeriod } from '../subscriptions/lifecycle';
 
 export interface SubscriptionChangeInput {
   planId?: string;
@@ -45,18 +46,6 @@ export interface SubscriptionDetail {
   payments: PaymentView[];
   /** Next period if a payment were recorded today (owner decision Q-P5-3). */
   suggestion: { start: string; end: string };
-}
-
-export function datesOf(row: SubscriptionRow): SubscriptionDates {
-  return {
-    status: row.status,
-    billingCycle: row.billingCycle,
-    trialEndsOn: fromDbDateOrNull(row.trialEndsOn),
-    periodStart: fromDbDateOrNull(row.periodStart),
-    periodEnd: fromDbDateOrNull(row.periodEnd),
-    graceEndsOn: fromDbDateOrNull(row.graceEndsOn),
-    graceDays: row.graceDays,
-  };
 }
 
 const invalid = (field: string, message: string) =>

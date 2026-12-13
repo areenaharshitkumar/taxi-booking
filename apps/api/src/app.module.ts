@@ -11,6 +11,7 @@ import { PlansModule } from './plans/plans.module';
 import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
+import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { TenancyModule } from './tenancy/tenancy.module';
 import { CsrfGuard } from './security/csrf.guard';
 import { RateLimitGuard } from './security/rate-limit';
@@ -31,6 +32,7 @@ export class AppModule {
         PlansModule,
         AuthModule,
         PlatformModule,
+        SubscriptionsModule,
         HealthModule,
       ],
       providers: [

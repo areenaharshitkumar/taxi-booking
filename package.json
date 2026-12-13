@@ -17,6 +17,7 @@
     "dev": "node scripts/dev.mjs",
     "dev:api": "npm run dev -w @taxi/api",
     "dev:web": "npm run dev -w @taxi/web",
+    "dev:worker": "node scripts/dev-worker.mjs",
     "build": "npm run build -w @taxi/shared && npm run build -w @taxi/api && npm run build -w @taxi/web",
     "lint": "npm run lint --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
