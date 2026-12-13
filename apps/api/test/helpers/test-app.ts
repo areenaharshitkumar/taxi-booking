@@ -58,7 +58,13 @@ export interface TestContext {
   close(): Promise<void>;
 }
 
-const KEEP_TABLES = new Set(['_prisma_migrations', 'modules', 'permissions']);
+/** Catalogues filled by migrations: never emptied by the tests. */
+const KEEP_TABLES = new Set([
+  '_prisma_migrations',
+  'modules',
+  'permissions',
+  'platform_feature_flags',
+]);
 
 /** Starts the real app (same HTTP setup as production) on the test database, with fresh demo data. */
 export async function createTestApp(options: { controllers?: Type[] } = {}): Promise<TestContext> {
@@ -111,6 +117,8 @@ export async function resetData(
       `TRUNCATE TABLE ${toTruncate.map((t) => `"${t}"`).join(', ')} CASCADE`,
     );
   }
+  // Every platform switch back to OFF ("Coming soon"), in case a test turned one on.
+  await db.platformFeatureFlag.updateMany({ data: { enabled: false } });
   // Safety net: only ever flush the test Redis database.
   if (!process.env.REDIS_URL?.endsWith('/1'))
     throw new Error('refusing to flush a non-test Redis database');
@@ -133,6 +141,8 @@ export async function clearRateLimits(redis: RedisService): Promise<void> {
 export class Browser {
   readonly agent: TestAgent;
   csrf = '';
+  /** Sent as X-Tenant on every request when set (API host / mobile-app style). */
+  tenantHeader: string | undefined;
 
   constructor(
     app: INestApplication<App>,
@@ -141,27 +151,39 @@ export class Browser {
     this.agent = request.agent(app.getHttpServer());
   }
 
-  static async open(context: TestContext, host: string): Promise<Browser> {
+  static async open(context: TestContext, host: string, tenantHeader?: string): Promise<Browser> {
     const browser = new Browser(context.app, host);
+    browser.tenantHeader = tenantHeader;
     const response = await browser.get('/api/v1/auth/csrf').expect(200);
     browser.csrf = (response.body as { data: { csrfToken: string } }).data.csrfToken;
     return browser;
   }
 
+  /** Host (and X-Tenant if set) on a request. */
+  private scoped(test: request.Test): request.Test {
+    test.set('Host', this.host);
+    if (this.tenantHeader !== undefined) test.set('X-Tenant', this.tenantHeader);
+    return test;
+  }
+
   get(path: string) {
-    return this.agent.get(path).set('Host', this.host);
+    return this.scoped(this.agent.get(path));
   }
 
   post(path: string, body?: object) {
-    return this.agent
-      .post(path)
-      .set('Host', this.host)
+    return this.scoped(this.agent.post(path))
+      .set('X-CSRF-Token', this.csrf)
+      .send(body ?? {});
+  }
+
+  patch(path: string, body?: object) {
+    return this.scoped(this.agent.patch(path))
       .set('X-CSRF-Token', this.csrf)
       .send(body ?? {});
   }
 
   delete(path: string) {
-    return this.agent.delete(path).set('Host', this.host).set('X-CSRF-Token', this.csrf);
+    return this.scoped(this.agent.delete(path)).set('X-CSRF-Token', this.csrf);
   }
 
   /** The current value of one cookie in this browser, as it would be sent to `path`. */

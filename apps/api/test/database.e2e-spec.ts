@@ -1,5 +1,6 @@
 import {
   DEFAULT_ROLE_PERMISSIONS,
+  FEATURE_FLAGS,
   MODULES,
   PERMISSIONS,
   RESERVED_SUBDOMAINS,
@@ -48,6 +49,15 @@ describe('database', () => {
       Object.entries(PERMISSIONS)
         .map(([key, value]) => [key, value.module, value.description])
         .sort(byKey),
+    );
+  });
+
+  it('platform feature switches in the database equal the shared list in code, all OFF', async () => {
+    const flags = await ctx.db.platformFeatureFlag.findMany({ orderBy: { key: 'asc' } });
+    expect(flags.map((f) => [f.key, f.description, f.enabled])).toEqual(
+      Object.entries(FEATURE_FLAGS)
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([key, description]) => [key, description, false]),
     );
   });
 
