@@ -42,3 +42,4 @@ desktop.ini
 
 # ---- Generated code (rebuilt by npm install / npm run db:generate) ----
 apps/api/src/generated/
+.next-smoke/

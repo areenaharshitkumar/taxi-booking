@@ -323,9 +323,9 @@ export class PlatformTenantsController {
 
   @Get(':id/support-sessions')
   @ApiOperation({ summary: 'Support sessions for this company (all admins).' })
-  async supportSessions(@Param('id', uuid) id: string) {
+  async supportSessions(@CurrentAdmin() admin: AdminPrincipal, @Param('id', uuid) id: string) {
     await this.tenants.requireTenant(id);
-    return { data: await this.support.list(id) };
+    return { data: await this.support.list(id, admin) };
   }
 
   @Post(':id/support-sessions')

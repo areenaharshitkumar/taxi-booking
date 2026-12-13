@@ -123,6 +123,8 @@ export interface SupportSessionView {
   expiresAt: string;
   endedAt: string | null;
   active: boolean;
+  /** Super Admin screens only: the session belongs to the admin who asks. */
+  mine?: boolean;
 }
 
 export interface PlatformSettingsView {

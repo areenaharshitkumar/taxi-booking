@@ -12,6 +12,9 @@ if (existsSync(rootEnv)) {
 }
 
 const nextConfig: NextConfig = {
+  // NEXT_DIST_DIR lets a second development server run next to `npm run dev` (e.g. a smoke check on
+  // another port); it must be a folder ignored by git, such as .next-smoke.
+  distDir: process.env.NEXT_DIST_DIR?.trim() || '.next',
   reactStrictMode: true,
   poweredByHeader: false,
   outputFileTracingRoot: repoRoot,

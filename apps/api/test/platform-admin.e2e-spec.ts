@@ -590,6 +590,12 @@ describe('Super Admin API', () => {
         expect.objectContaining({ reason: 'Owner asked us to fix the tagline', active: true }),
       ]);
 
+      // The admin's own list marks the session as theirs.
+      const list = data<{ id: string; mine: boolean; active: boolean }[]>(
+        await admin.get(`/api/v1/platform/tenants/${A()}/support-sessions`).expect(200),
+      );
+      expect(list).toEqual([expect.objectContaining({ id: session.id, mine: true, active: true })]);
+
       // Ended → no more changes.
       await admin
         .post(`/api/v1/platform/tenants/${A()}/support-sessions/${session.id}/end`)

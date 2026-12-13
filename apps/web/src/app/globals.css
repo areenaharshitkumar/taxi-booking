@@ -13,6 +13,10 @@
   --color-brand-ink: #ffffff;
   --color-ok: #17803d;
   --color-warn: #a4380f;
+  --color-danger: #b42318;
+  --color-line: #e3e0d7;
+  --color-surface-sunken: #efede6;
+  --color-brand-soft: #e1f0ec;
   --radius-card: 1rem;
 }
 
@@ -25,6 +29,10 @@
   --color-brand-ink: var(--color-brand-ink);
   --color-ok: var(--color-ok);
   --color-warn: var(--color-warn);
+  --color-danger: var(--color-danger);
+  --color-line: var(--color-line);
+  --color-surface-sunken: var(--color-surface-sunken);
+  --color-brand-soft: var(--color-brand-soft);
   --radius-card: var(--radius-card);
 }
 

@@ -20,14 +20,17 @@ export class SupportSessionsService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(tenantId: string): Promise<SupportSessionView[]> {
+  async list(tenantId: string, admin: AdminPrincipal): Promise<SupportSessionView[]> {
     const rows = await this.platformDb.supportSession.findMany({
       where: { tenantId },
-      select: supportSessionSelect,
+      select: { ...supportSessionSelect, platformAdminId: true },
       orderBy: { startedAt: 'desc' },
       take: 100,
     });
-    return rows.map((row) => toSupportSessionView(row));
+    return rows.map(({ platformAdminId, ...row }) => ({
+      ...toSupportSessionView(row),
+      mine: platformAdminId === admin.adminId,
+    }));
   }
 
   async start(
