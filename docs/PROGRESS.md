@@ -63,14 +63,12 @@ One test invitation email ("Smoke Test Cabs") may be in Mailpit from the check a
 
 ## Next step
 1. Owner: restart `npm run dev`, try the panel (`LOCAL_SETUP_WINDOWS.md` §8 "Trying the Super Admin panel"),
-   answer Q-P5-6, then write **"PHASE 5 APPROVED"**.
+   then write **"PHASE 5 APPROVED"**. (Q-P5-6 answered 2026-12-14: default kept.)
 2. Owner: `git push origin main`, then check the 3 CI jobs on GitHub → Actions.
 3. **Phase 6: Taxi Owner dashboard.** Claude presents the plan first (company profile, logo upload, website settings,
    payment instructions, policy pages, staff invite/roles within the plan's limits, customers, setup checklist).
 
 ## Open questions
-- **Q-P5-6:** is the full audit log part of every plan? (default: no — Lite does not have it; support access is
-  visible on every plan) — `docs/BUSINESS_QUESTIONS.md`.
 - Real plan names and prices: owner decides later (change them in the panel).
 - `docs/09-RISKS-ASSUMPTIONS.md` §3 (Q1–Q12): still open, needed in later phases.
 - Audit-log retention: 3 years proposed, waiting for the owner's CA.

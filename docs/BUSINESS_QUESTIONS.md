@@ -122,11 +122,9 @@ Decided by the owner ("OK, Phase 5 shuru karo", see ADR-0014):
 - ✅ **Q-P5-5** Reminders daily at 09:00 India time, 7 and 1 days before, grace 7 days. **All three can be changed in
   the platform settings.**
 
-Open (default in place):
-- **Q-P5-6 Is the full audit log part of every plan?** Core modules that every plan always has: Company, Staff,
-  Dashboard. The full audit log is a plan module (the "Lite" test plan does not have it), but every company on every
-  plan can see when the platform's support team accessed its data (support-access list).
-  *Suggested default: keep it so.* Alternative: make Audit a core module too.
+- ✅ **Q-P5-6** (owner: "default theek hai", 2026-12-14) The full audit log is a **plan module**, not part of every
+  plan (the "Lite" test plan does not have it). Core modules that every plan always has: Company, Staff, Dashboard.
+  Every company on every plan still sees when the platform's support team accessed its data (support-access list).
 
 ## Platform name ideas (for owner to choose later)
 Working name stays "TaxiPlatform". Ideas below are original suggestions only — owner must check trademark (ipindia.gov.in) and domain availability before choosing:

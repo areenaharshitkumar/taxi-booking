@@ -74,7 +74,8 @@ If step 2 fails, the panel shows "Setup incomplete" with a **Finish setup** butt
 - **Core modules are always on**, whatever the plan or override: `company`, `staff`, `dashboard` (so a company can never
   lock itself out). **Change from the plan shown in chat:** `audit` is **not** core. Reason: today only Company-module
   screens exist, so a module the "Lite" plan lacks is needed to show the check for real; transparency is kept by the
-  support-access list above, which is in the Company module. Owner can reverse this (BUSINESS_QUESTIONS Q-P5-6).
+  support-access list above, which is in the Company module. Confirmed by the owner on 2026-12-14
+  (BUSINESS_QUESTIONS Q-P5-6: "default theek hai").
 - Effective modules = core + plan modules, then the company's overrides (add/remove; core cannot be removed).
   No subscription at all → core modules only (fail closed).
 - An `EXPIRED` subscription does **not** switch modules off (FR-SA-06b: never act automatically). Only suspension stops a company.
