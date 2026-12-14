@@ -7,7 +7,7 @@
 | 2 | Repository & Dev Setup | ✅ DONE | ✅ "PHASE 2 APPROVED" — 2026-12-12 |
 | 3 | Database & Authentication | ✅ DONE (428 tests) | ✅ "PHASE 3 APPROVED" — 2026-12-12 |
 | 4 | Multi-Tenant Foundation | ✅ DONE (509 tests, isolation proof) | ✅ "PHASE 4 APPROVED" — 2026-12-13 |
-| 5 | Super Admin | ✅ DONE (578 tests, admin panel) | ⏳ waiting for "PHASE 5 APPROVED" |
+| 5 | Super Admin | ✅ DONE (578 tests, admin panel) | ✅ "PHASE 5 APPROVED" — 2026-12-14 |
 | 6 | Taxi Owner Dashboard | NOT STARTED | — |
 | 7 | Fleet & Driver Management | NOT STARTED | — |
 | 8 | Pricing Engine | NOT STARTED | — |
@@ -19,7 +19,7 @@
 | 14 | Production Deployment | NOT STARTED | — |
 | 15 | Flutter Mobile Apps | NOT STARTED | — |
 
-## Last session summary (2026-12-13, Phase 5: Super Admin) — ⏳ waiting for approval
+## Last session summary (2026-12-13, Phase 5: Super Admin) — ✅ approved ("PHASE 5 APPROVED", 2026-12-14)
 Plan accepted by the owner ("OK, Phase 5 shuru karo"), answers Q-P5-1..5: screens now; placeholder plans + a test
 plan "Lite" without some modules; custom plans and per-company overrides in the panel; payment → suggested next period
 (confirmed by the Super Admin); support session 60 min; reminder time, reminder days and grace days editable.
@@ -62,9 +62,8 @@ One test invitation email ("Smoke Test Cabs") may be in Mailpit from the check a
 **GitHub:** Phase 5 commits are **not pushed yet** (Phase 4 commits too, unless the owner pushed them).
 
 ## Next step
-1. Owner: restart `npm run dev`, try the panel (`LOCAL_SETUP_WINDOWS.md` §8 "Trying the Super Admin panel"),
-   then write **"PHASE 5 APPROVED"**. (Q-P5-6 answered 2026-12-14: default kept.)
-2. Owner: `git push origin main`, then check the 3 CI jobs on GitHub → Actions.
+1. Owner: `git push origin main`, then check the 3 CI jobs on GitHub → Actions (if not done yet).
+2. Owner: if not done yet, restart `npm run dev` so the new API and the worker run.
 3. **Phase 6: Taxi Owner dashboard.** Claude presents the plan first (company profile, logo upload, website settings,
    payment instructions, policy pages, staff invite/roles within the plan's limits, customers, setup checklist).
 

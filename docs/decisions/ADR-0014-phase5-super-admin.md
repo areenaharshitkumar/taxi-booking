@@ -1,6 +1,6 @@
 # ADR-0014: Phase 5 implementation choices (Super Admin)
 
-- **Status:** Proposed (Phase 5 plan accepted by the owner, "OK, Phase 5 shuru karo", 2026-12-13). Becomes Accepted with "PHASE 5 APPROVED".
+- **Status:** Accepted ("PHASE 5 APPROVED", 2026-12-14)
 - **Date:** 2026-12-13
 - **Builds on:** ADR-0002 (shared DB + RLS), ADR-0006 (auth), ADR-0010 (Lean MVP), ADR-0013 (tenant isolation)
 - **Requirements:** SRS FR-SA-01 … FR-SA-11, `06` §11 (platform API), `07` §11 (support access)
