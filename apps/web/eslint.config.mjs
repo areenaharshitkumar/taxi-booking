@@ -7,5 +7,6 @@ export default defineConfig([
   ...nextVitals,
   ...nextTs,
   prettier,
-  globalIgnores(['.next/**', 'out/**', 'build/**', 'next-env.d.ts']),
+  // .next-smoke = a second Next.js build/dev folder (NEXT_DIST_DIR) used for checks while `npm run dev` runs.
+  globalIgnores(['.next/**', '.next-smoke/**', 'out/**', 'build/**', 'next-env.d.ts']),
 ]);
