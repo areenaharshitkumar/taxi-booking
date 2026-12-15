@@ -8,7 +8,7 @@
 | 3 | Database & Authentication | ✅ DONE (428 tests) | ✅ "PHASE 3 APPROVED" — 2026-12-12 |
 | 4 | Multi-Tenant Foundation | ✅ DONE (509 tests, isolation proof) | ✅ "PHASE 4 APPROVED" — 2026-12-13 |
 | 5 | Super Admin | ✅ DONE (578 tests, admin panel) | ✅ "PHASE 5 APPROVED" — 2026-12-14 |
-| 6 | Taxi Owner Dashboard | ✅ DONE (owner dashboard, staff, customers; waiting for review) | — |
+| 6 | Taxi Owner Dashboard | ✅ DONE (639 tests; waiting for owner review) | — |
 | 7 | Fleet & Driver Management | NOT STARTED | — |
 | 8 | Pricing Engine | NOT STARTED | — |
 | 9 | Booking System | NOT STARTED | — |
@@ -68,7 +68,7 @@ customers), `d13ab12` (website), plus the docs commit.
    dashboard"), README, 04, 06 §11.5, 07 §8/§18, INTEGRATIONS (call masking, file storage), PHASE4_ISOLATION_PROOF (T16 ✅).
 
 **Verification (2026-12-15):**
-- `npm run check` → see the result in the chat summary.
+- `npm run check` → format ✅, lint ✅, typecheck ✅, build ✅ (29 pages), tests **639/639** ✅ (25 suites; 61 new).
 - Real run through the Next.js website proxy (separate ports 4100/3100, **test** database):
   - login, `/auth/me` with modules, and dashboard worked;
   - logo upload through the proxy → 201, served as image/png with the same bytes;
