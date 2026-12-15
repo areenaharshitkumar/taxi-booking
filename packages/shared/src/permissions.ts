@@ -25,9 +25,10 @@ export const PERMISSIONS = {
   'company.read': { module: 'company', description: 'View company profile' },
   'company.update': { module: 'company', description: 'Edit company profile' },
   'branding.update': { module: 'company', description: 'Edit logo and colours' },
-  'website.update': {
+  'website.update': { module: 'company', description: 'Edit website text and contact details' },
+  'payment_details.manage': {
     module: 'company',
-    description: 'Edit website content and payment instructions',
+    description: 'Change payment instructions (UPI / bank details)',
   },
   'settings.read': { module: 'company', description: 'View booking settings' },
   'settings.update': { module: 'company', description: 'Edit booking settings' },
@@ -196,6 +197,29 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<SystemRoleKey, readonly Permission
   driver: ['driver_portal.access'],
   customer: ['customer_portal.access'],
 };
+
+/** Staff roles: the Owner can change their permissions (FR-AUTH-11) and they count towards the staff limit (Q-P6-1). */
+export const STAFF_ROLE_KEYS = ['manager', 'booking_staff', 'accountant'] as const;
+export type StaffRoleKey = (typeof STAFF_ROLE_KEYS)[number];
+
+/**
+ * Permissions that stay with the Owner and can never be switched on for another role (ADR-0015 §3):
+ * role permissions, payment details (Q-P6-4), GST and cancellation policy (Q-P3-1), anonymising a customer.
+ */
+export const OWNER_ONLY_PERMISSIONS = [
+  'roles.manage',
+  'payment_details.manage',
+  'tax.manage',
+  'cancellation_policy.manage',
+  'customer.anonymise',
+] as const satisfies readonly PermissionKey[];
+
+/** Permissions the Owner may switch on or off for a staff role (the plan still decides what works). */
+export const DELEGABLE_PERMISSIONS: readonly PermissionKey[] = ALL_PERMISSION_KEYS.filter(
+  (key) =>
+    !(OWNER_ONLY_PERMISSIONS as readonly string[]).includes(key) &&
+    !PORTAL_PERMISSIONS.includes(key),
+);
 
 export const SYSTEM_ROLE_NAMES: Record<SystemRoleKey, string> = {
   owner: 'Owner',

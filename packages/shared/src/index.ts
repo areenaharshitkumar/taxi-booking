@@ -10,6 +10,7 @@ export const DEFAULT_APP_NAME = 'TaxiPlatform';
 export const API_PREFIX = 'api';
 export const API_VERSION = '1';
 
+export * from './company';
 export * from './errors';
 export * from './permissions';
 export * from './plans';

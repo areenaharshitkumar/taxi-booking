@@ -29,7 +29,11 @@ export type RevokeReason =
   | 'PASSWORD_RESET'
   | 'REFRESH_TOKEN_REUSE'
   | 'TOTP_RESET'
-  | 'BREAK_GLASS';
+  | 'BREAK_GLASS'
+  // Phase 6: the company's Owner/Manager acted on a staff member or customer.
+  | 'DEACTIVATED'
+  | 'FORCE_LOGOUT'
+  | 'ANONYMISED';
 
 /** How long "this session is still active" is cached. Revocation deletes the cache entry at once. */
 const ACTIVE_CACHE_SECONDS = 300;

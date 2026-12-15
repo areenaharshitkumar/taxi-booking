@@ -1,6 +1,18 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { ApiCookieAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { ROUNDING_MODES } from '@taxi/shared';
+import { DRIVER_CONTACT_MODES, DRIVER_CONTACT_VISIBILITIES, ROUNDING_MODES } from '@taxi/shared';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { CurrentUser, Public, RequirePermissions } from '../auth/access.decorators';
@@ -14,7 +26,7 @@ import { type SettingsActor, TenantSettingsService } from './tenant-settings.ser
 
 const atLeastOne = (value: object) => Object.keys(value).length > 0;
 
-const asActor = (user: UserPrincipal): SettingsActor => ({
+const asActor = (user: UserPrincipal): SettingsActor & { kind: 'user' } => ({
   kind: 'user',
   userId: user.userId,
   tenantId: user.tenantId,
@@ -35,7 +47,7 @@ const colourField = z
   .transform((value) => value.toLowerCase());
 
 /** One line of text (no line breaks), trimmed. */
-const singleLine = (max: number) =>
+export const singleLine = (max: number) =>
   z
     .string()
     .trim()
@@ -51,6 +63,8 @@ export const bookingSchema = z
     minLeadTimeMinutes: z.number().int().min(0).max(10080),
     assignmentBufferMinutes: z.number().int().min(0).max(1440),
     roundingMode: z.enum(ROUNDING_MODES),
+    driverContactVisibility: z.enum(DRIVER_CONTACT_VISIBILITIES),
+    driverContactMode: z.enum(DRIVER_CONTACT_MODES),
   })
   .partial()
   .refine(atLeastOne, NOTHING_TO_CHANGE);
@@ -69,6 +83,8 @@ export const websiteSchema = z
     contactPhone: mobileField.nullable(),
     contactEmail: emailField.nullable(),
     contactAddress: z.string().trim().min(1).max(300).nullable(),
+    heroHeading: singleLine(80).nullable(),
+    heroSubtext: singleLine(200).nullable(),
   })
   .partial()
   .refine(atLeastOne, NOTHING_TO_CHANGE);
@@ -113,7 +129,9 @@ export class TenantController {
   @Patch('settings')
   @RequirePermissions('settings.update')
   @ApiCookieAuth(COOKIES.access)
-  @ApiOperation({ summary: 'Change booking settings (advance %, pay later, quote validity, ...).' })
+  @ApiOperation({
+    summary: 'Change booking settings (advance %, pay later, quote validity, driver contact, ...).',
+  })
   @ApiZodBody(bookingSchema)
   async updateBooking(
     @Req() request: Request,
@@ -123,10 +141,21 @@ export class TenantController {
     return { data: await this.settings.updateBooking(asActor(user), body, clientInfo(request)) };
   }
 
+  @Post('settings/confirm')
+  @RequirePermissions('settings.update')
+  @HttpCode(HttpStatus.OK)
+  @ApiCookieAuth(COOKIES.access)
+  @ApiOperation({
+    summary: 'Confirm the booking settings as they are (setup checklist step "booking settings").',
+  })
+  async confirmBooking(@Req() request: Request, @CurrentUser() user: UserPrincipal) {
+    return { data: await this.settings.confirmBooking(asActor(user), clientInfo(request)) };
+  }
+
   @Patch('branding')
   @RequirePermissions('branding.update')
   @ApiCookieAuth(COOKIES.access)
-  @ApiOperation({ summary: 'Change brand colours and tagline. (Logo upload: Phase 6.)' })
+  @ApiOperation({ summary: 'Change brand colours and tagline (logo: POST /tenant/logo).' })
   @ApiZodBody(brandingSchema)
   async updateBranding(
     @Req() request: Request,
@@ -139,7 +168,7 @@ export class TenantController {
   @Patch('website')
   @RequirePermissions('website.update')
   @ApiCookieAuth(COOKIES.access)
-  @ApiOperation({ summary: 'Change the contact details shown on the website.' })
+  @ApiOperation({ summary: 'Change the contact details and hero text shown on the website.' })
   @ApiZodBody(websiteSchema)
   async updateWebsite(
     @Req() request: Request,

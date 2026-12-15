@@ -27,6 +27,17 @@ export function applyTestEnv(): void {
   redis.pathname = '/1';
   process.env.REDIS_URL = redis.toString();
 
+  // Uploaded files of the tests go to a git-ignored scratch folder, never to the development "storage".
+  process.env.FILE_STORAGE_DIR = resolve(
+    __dirname,
+    '..',
+    '..',
+    '..',
+    '..',
+    '.local',
+    'test-storage',
+  );
+
   process.env.NODE_ENV = 'test';
   // supertest's cookie jar does not send Secure cookies over plain http; cookie flags are unit-tested.
   process.env.COOKIE_SECURE = 'false';

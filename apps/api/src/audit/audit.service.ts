@@ -63,7 +63,26 @@ export type AuditAction =
   | 'platform.support.ended'
   // Phase 5: written to the company's own log, so it can see support access
   | 'support.session.started'
-  | 'support.session.ended';
+  | 'support.session.ended'
+  // Phase 6: the company's own back office (ADR-0015)
+  | 'tenant.settings.confirmed'
+  | 'tenant.profile.updated'
+  | 'tenant.logo.updated'
+  | 'tenant.logo.removed'
+  | 'tenant.payment_details.updated'
+  | 'tenant.payment_details.removed'
+  | 'tenant.page.updated'
+  | 'tenant.page.reset'
+  | 'tenant.page.reviewed'
+  | 'staff.updated'
+  | 'staff.deactivated'
+  | 'staff.reactivated'
+  | 'staff.invite_resent'
+  | 'staff.force_logout'
+  | 'role.permissions.updated'
+  | 'customer.created'
+  | 'customer.updated'
+  | 'customer.anonymised';
 
 export interface AuditEntry {
   action: AuditAction;

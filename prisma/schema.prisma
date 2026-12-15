@@ -1,6 +1,7 @@
 // TaxiPlatform database schema (Phase 3: platform, identity & access, sessions, audit;
 // Phase 4: tenant settings, feature flags, Row Level Security - see ADR-0013;
-// Phase 5: plans, subscriptions, support sessions, platform settings - see ADR-0014).
+// Phase 5: plans, subscriptions, support sessions, platform settings - see ADR-0014;
+// Phase 6: customers, policy pages, payment details, logo, driver contact settings - see ADR-0015).
 // Source of truth for the design: docs/05-DB-SCHEMA-PROPOSAL.md. Later phases add tables via new migrations.
 //
 // Conventions (05 §1):
@@ -116,6 +117,39 @@ enum SubscriptionNoticeKind {
   @@map("subscription_notice_kind")
 }
 
+/// When a customer may see the assigned driver's phone number (owner decision Q-P6-5).
+enum DriverContactVisibility {
+  ASSIGNED_UNTIL_COMPLETE
+  NEVER
+
+  @@map("driver_contact_visibility")
+}
+
+/// How the driver's phone is offered to the customer: the number itself, or only a "Call driver" button.
+enum DriverContactMode {
+  SHOW_NUMBER
+  CALL_BUTTON
+
+  @@map("driver_contact_mode")
+}
+
+/// What customers see in the payment instructions (owner decision Q-P6-4).
+enum PaymentDisplayMode {
+  UPI_ONLY
+  UPI_AND_BANK
+
+  @@map("payment_display_mode")
+}
+
+enum PageSlug {
+  TERMS
+  PRIVACY
+  CANCELLATION
+  ABOUT
+
+  @@map("page_slug")
+}
+
 // ---------------------------------------------------------------- platform & tenants
 
 /// A taxi company using the platform. Platform table: RLS lets taxi_app read only its own row.
@@ -148,6 +182,9 @@ model Tenant {
   limitOverrides   TenantLimitOverride[]
   supportSessions  SupportSession[]
   notices          SubscriptionNotice[]
+  paymentDetails   TenantPaymentDetails?
+  pages            TenantPage[]
+  customers        Customer[]
 
   @@map("tenants")
 }
@@ -260,6 +297,7 @@ model User {
   roles      UserRole[]
   sessions   AuthSession[]
   authTokens AuthToken[]
+  customer   Customer?
 
   @@unique([tenantId, id])
   @@unique([tenantId, email], map: "users_tenant_email_active_key", where: raw("deleted_at IS NULL"))
@@ -408,29 +446,41 @@ model AuditLog {
 
 // ---------------------------------------------------------------- tenant settings & feature flags (Phase 4)
 
-/// Booking settings, branding and website contact details of one tenant (05 §3.1, ADR-0013).
-/// Settings used only by later phases (driver contact visibility, grace period, ...) are added by those phases.
+/// Booking settings, branding and website contact details of one tenant (05 §3.1, ADR-0013, ADR-0015).
+/// Settings used only by later phases (cancellation policy, ...) are added by those phases.
 model TenantSettings {
-  tenantId                String       @id @map("tenant_id") @db.Uuid
+  tenantId                   String                  @id @map("tenant_id") @db.Uuid
   /// Advance payment percent of the quoted total (0-100). Money-related: numeric, never a float.
-  advancePercent          Decimal      @default(20.00) @map("advance_percent") @db.Decimal(5, 2)
-  payLaterEnabled         Boolean      @default(false) @map("pay_later_enabled")
-  quoteValidityHours      Int          @default(48) @map("quote_validity_hours")
-  minLeadTimeMinutes      Int          @default(120) @map("min_lead_time_minutes")
-  assignmentBufferMinutes Int          @default(60) @map("assignment_buffer_minutes")
-  roundingMode            RoundingMode @default(NEAREST_1_HALF_UP) @map("rounding_mode")
-  timezone                String       @default("Asia/Kolkata")
-  locale                  String       @default("en-IN")
-  /// Branding: "#RRGGBB" colours (NULL = the website theme default) and a short tagline. Logo: Phase 6.
-  brandPrimaryColor       String?      @map("brand_primary_color")
-  brandAccentColor        String?      @map("brand_accent_color")
-  tagline                 String?
+  advancePercent             Decimal                 @default(20.00) @map("advance_percent") @db.Decimal(5, 2)
+  payLaterEnabled            Boolean                 @default(false) @map("pay_later_enabled")
+  quoteValidityHours         Int                     @default(48) @map("quote_validity_hours")
+  minLeadTimeMinutes         Int                     @default(120) @map("min_lead_time_minutes")
+  assignmentBufferMinutes    Int                     @default(60) @map("assignment_buffer_minutes")
+  roundingMode               RoundingMode            @default(NEAREST_1_HALF_UP) @map("rounding_mode")
+  /// Q-P6-5: when and how a customer may reach the assigned driver (applied to trips from Phase 9).
+  driverContactVisibility    DriverContactVisibility @default(ASSIGNED_UNTIL_COMPLETE) @map("driver_contact_visibility")
+  driverContactMode          DriverContactMode       @default(SHOW_NUMBER) @map("driver_contact_mode")
+  /// Set when the Owner confirmed the booking settings (setup checklist), or changed them.
+  bookingSettingsConfirmedAt DateTime?               @map("booking_settings_confirmed_at") @db.Timestamptz(6)
+  timezone                   String                  @default("Asia/Kolkata")
+  locale                     String                  @default("en-IN")
+  /// Branding: "#RRGGBB" colours (NULL = the website theme default) and a short tagline.
+  brandPrimaryColor          String?                 @map("brand_primary_color")
+  brandAccentColor           String?                 @map("brand_accent_color")
+  tagline                    String?
+  /// Random file name of the current logo ("logo-<32 hex>.png|jpg|webp"), stored outside the web root (ADR-0015 §6).
+  logoFile                   String?                 @map("logo_file")
+  /// Company profile (FR-OWN-01): GST number, optional.
+  gstin                      String?
+  /// Website text (FR-OWN-03).
+  heroHeading                String?                 @map("hero_heading")
+  heroSubtext                String?                 @map("hero_subtext")
   /// Public contact details shown on the tenant website.
-  contactPhone            String?      @map("contact_phone")
-  contactEmail            String?      @map("contact_email")
-  contactAddress          String?      @map("contact_address")
-  createdAt               DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt               DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  contactPhone               String?                 @map("contact_phone")
+  contactEmail               String?                 @map("contact_email")
+  contactAddress             String?                 @map("contact_address")
+  createdAt                  DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
@@ -667,4 +717,78 @@ model PlatformJobRun {
 
   @@id([job, runDate])
   @@map("platform_job_runs")
+}
+
+// ---------------------------------------------------------------- owner dashboard (Phase 6, ADR-0015)
+
+/// How customers pay the company by UPI / bank transfer (FR-OWN-03, Q-P6-4). Only the Owner may change it.
+/// Bank fields are all set or all empty (CHECK); UPI_AND_BANK needs them.
+model TenantPaymentDetails {
+  tenantId          String             @id @map("tenant_id") @db.Uuid
+  upiId             String             @map("upi_id")
+  accountHolderName String?            @map("account_holder_name")
+  accountNumber     String?            @map("account_number")
+  ifsc              String?
+  bankName          String?            @map("bank_name")
+  displayMode       PaymentDisplayMode @default(UPI_ONLY) @map("display_mode")
+  updatedByUserId   String?            @map("updated_by_user_id") @db.Uuid
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@map("tenant_payment_details")
+}
+
+/// Policy pages of the company website (FR-OWN-03, Q-P6-3). A page without a row is shown from the template.
+model TenantPage {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  slug             PageSlug
+  title            String
+  /// Plain text with simple formatting (## heading, - item). Never interpreted as HTML.
+  body             String
+  /// true while the text is still exactly the template.
+  isTemplate       Boolean   @default(true) @map("is_template")
+  /// Set when the Owner confirms a lawyer reviewed this text; cleared when the text changes.
+  reviewedAt       DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  reviewedByUserId String?   @map("reviewed_by_user_id") @db.Uuid
+  updatedByUserId  String?   @map("updated_by_user_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, slug])
+  @@map("tenant_pages")
+}
+
+/// A customer of the company (FR-OWN-05): entered by staff (phone booking) or created by website registration
+/// (user_id set). Mobile is not unique: families share numbers (05 §3.3).
+model Customer {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  userId          String?   @map("user_id") @db.Uuid
+  name            String
+  /// E.164, e.g. +919876543210.
+  mobile          String?
+  email           String?
+  /// Internal note for staff; never shown to the customer.
+  notes           String?
+  anonymisedAt    DateTime? @map("anonymised_at") @db.Timestamptz(6)
+  createdByUserId String?   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User?  @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  /// One customer record per login account (NULLs = phone customers, any number).
+  @@unique([tenantId, userId])
+  @@index([tenantId, mobile])
+  @@index([tenantId, email])
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@map("customers")
 }

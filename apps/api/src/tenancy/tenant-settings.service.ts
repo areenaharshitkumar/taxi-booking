@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type { FeatureFlagKey, RoundingModeKey, TenantPublicProfile } from '@taxi/shared';
+import type {
+  DriverContactMode,
+  DriverContactVisibility,
+  FeatureFlagKey,
+  RoundingModeKey,
+  TenantPublicProfile,
+} from '@taxi/shared';
 import { type AuditAction, AuditService } from '../audit/audit.service';
 import { AppError } from '../common/app-error';
 import type { ClientInfo } from '../common/request-context';
@@ -17,6 +23,8 @@ export interface BookingSettingsInput {
   minLeadTimeMinutes?: number;
   assignmentBufferMinutes?: number;
   roundingMode?: RoundingModeKey;
+  driverContactVisibility?: DriverContactVisibility;
+  driverContactMode?: DriverContactMode;
 }
 
 export interface BrandingInput {
@@ -29,6 +37,8 @@ export interface WebsiteInput {
   contactPhone?: string | null;
   contactEmail?: string | null;
   contactAddress?: string | null;
+  heroHeading?: string | null;
+  heroSubtext?: string | null;
 }
 
 export interface TenantSettingsView {
@@ -39,8 +49,13 @@ export interface TenantSettingsView {
     minLeadTimeMinutes: number;
     assignmentBufferMinutes: number;
     roundingMode: RoundingModeKey;
+    driverContactVisibility: DriverContactVisibility;
+    driverContactMode: DriverContactMode;
+    /** When the booking settings were last confirmed or changed by a company user (setup checklist). */
+    confirmedAt: string | null;
   };
   branding: TenantPublicProfile['branding'];
+  website: TenantPublicProfile['website'];
   contact: TenantPublicProfile['contact'];
   locale: string;
   timezone: string;
@@ -58,9 +73,20 @@ export type SettingsActor =
   | { kind: 'user'; userId: string; tenantId: string }
   | { kind: 'support'; adminId: string; supportSessionId: string };
 
-/** Comparable, JSON-safe form of a stored value (Decimal → "20.00"). */
+/** Comparable, JSON-safe form of a stored value (Decimal → "20.00", Date → ISO). */
 function plain(value: unknown): unknown {
-  return Prisma.Decimal.isDecimal(value) ? value.toFixed(2) : value;
+  if (Prisma.Decimal.isDecimal(value)) return value.toFixed(2);
+  return value instanceof Date ? value.toISOString() : value;
+}
+
+/** The tenant's settings row, created with the defaults if it does not exist yet. */
+export function ensureSettings(tx: Db, tenantId: string): Promise<TenantSettings> {
+  return tx.tenantSettings.upsert({ where: { tenantId }, create: { tenantId }, update: {} });
+}
+
+/** Same-origin path of a logo file (served by PublicController, only for the company of the host). */
+export function logoUrl(file: string | null): string | null {
+  return file ? `/api/v1/public/logo/${file}` : null;
 }
 
 /**
@@ -81,6 +107,7 @@ export class TenantSettingsService {
       slug: tenant.slug,
       name: tenant.displayName,
       branding: this.branding(settings),
+      website: this.website(settings),
       contact: this.contact(settings),
       locale: settings.locale,
       timezone: settings.timezone,
@@ -103,7 +130,22 @@ export class TenantSettingsService {
     if (input.assignmentBufferMinutes !== undefined)
       data.assignmentBufferMinutes = input.assignmentBufferMinutes;
     if (input.roundingMode !== undefined) data.roundingMode = input.roundingMode;
+    if (input.driverContactVisibility !== undefined)
+      data.driverContactVisibility = input.driverContactVisibility;
+    if (input.driverContactMode !== undefined) data.driverContactMode = input.driverContactMode;
+    // A company user who saves the booking settings has checked them (setup checklist, ADR-0015 §11).
+    if (actor.kind === 'user') data.bookingSettingsConfirmedAt = new Date();
     return this.update(actor, data, 'tenant.settings.updated', client);
+  }
+
+  /** "These settings look right": marks the setup checklist step done without changing anything. */
+  confirmBooking(actor: SettingsActor & { kind: 'user' }, client: ClientInfo) {
+    return this.update(
+      actor,
+      { bookingSettingsConfirmedAt: new Date() },
+      'tenant.settings.confirmed',
+      client,
+    );
   }
 
   updateBranding(actor: SettingsActor, input: BrandingInput, client: ClientInfo) {
@@ -119,6 +161,8 @@ export class TenantSettingsService {
     if (input.contactPhone !== undefined) data.contactPhone = input.contactPhone;
     if (input.contactEmail !== undefined) data.contactEmail = input.contactEmail;
     if (input.contactAddress !== undefined) data.contactAddress = input.contactAddress;
+    if (input.heroHeading !== undefined) data.heroHeading = input.heroHeading;
+    if (input.heroSubtext !== undefined) data.heroSubtext = input.heroSubtext;
     return this.update(actor, data, 'tenant.website.updated', client);
   }
 
@@ -161,6 +205,8 @@ export class TenantSettingsService {
       const after = await tx.tenantSettings.update({ where: { tenantId }, data });
       const changes: Record<string, { from: unknown; to: unknown }> = {};
       for (const field of Object.keys(data) as (keyof TenantSettings)[]) {
+        if (field === 'bookingSettingsConfirmedAt' && action !== 'tenant.settings.confirmed')
+          continue;
         const from = plain(before[field]);
         const to = plain(after[field]);
         if (from !== to) changes[field] = { from, to };
@@ -192,9 +238,8 @@ export class TenantSettingsService {
     return this.db.transaction((tx) => this.ensure(tx, tenantId));
   }
 
-  /** The tenant's settings row, created with the defaults if it does not exist yet. */
   private ensure(tx: Db, tenantId: string): Promise<TenantSettings> {
-    return tx.tenantSettings.upsert({ where: { tenantId }, create: { tenantId }, update: {} });
+    return ensureSettings(tx, tenantId);
   }
 
   private branding(s: TenantSettings): TenantPublicProfile['branding'] {
@@ -202,7 +247,12 @@ export class TenantSettingsService {
       primaryColor: s.brandPrimaryColor,
       accentColor: s.brandAccentColor,
       tagline: s.tagline,
+      logoUrl: logoUrl(s.logoFile),
     };
+  }
+
+  private website(s: TenantSettings): TenantPublicProfile['website'] {
+    return { heroHeading: s.heroHeading, heroSubtext: s.heroSubtext };
   }
 
   private contact(s: TenantSettings): TenantPublicProfile['contact'] {
@@ -218,8 +268,12 @@ export class TenantSettingsService {
         minLeadTimeMinutes: s.minLeadTimeMinutes,
         assignmentBufferMinutes: s.assignmentBufferMinutes,
         roundingMode: s.roundingMode,
+        driverContactVisibility: s.driverContactVisibility,
+        driverContactMode: s.driverContactMode,
+        confirmedAt: s.bookingSettingsConfirmedAt?.toISOString() ?? null,
       },
       branding: this.branding(s),
+      website: this.website(s),
       contact: this.contact(s),
       locale: s.locale,
       timezone: s.timezone,

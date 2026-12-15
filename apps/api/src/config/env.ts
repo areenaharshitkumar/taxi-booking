@@ -59,6 +59,12 @@ export const envSchema = z
     /** Cookies get the Secure flag. Browsers accept Secure cookies on http://localhost too. */
     COOKIE_SECURE: booleanFromString.default(true),
 
+    /**
+     * Folder for uploaded files (logos). Outside the web root; empty = "storage" in the repository folder
+     * (git-ignored). Relative paths are resolved from the repository folder.
+     */
+    FILE_STORAGE_DIR: z.string().trim().optional(),
+
     SMTP_HOST: z.string().trim().min(1).default('127.0.0.1'),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
     MAIL_FROM: z.string().trim().min(3).default('TaxiPlatform <no-reply@taxiplatform.localhost>'),
@@ -138,6 +144,13 @@ export function loadRootEnvFile(): void {
   if (existsSync(envPath)) {
     process.loadEnvFile(envPath);
   }
+}
+
+/** Absolute folder for uploaded files (FILE_STORAGE_DIR, default <repository>/storage). */
+export function fileStorageRoot(config: AppConfig): string {
+  // src/config -> apps/api -> repo root (same depth from dist/config at runtime).
+  const repoRoot = resolve(__dirname, '..', '..', '..', '..');
+  return resolve(repoRoot, config.FILE_STORAGE_DIR || 'storage');
 }
 
 /** Base URL of the website for a given host, keeping the scheme and port of WEB_ORIGIN (for email links). */

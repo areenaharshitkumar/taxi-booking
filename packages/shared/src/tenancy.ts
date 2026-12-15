@@ -50,7 +50,14 @@ export type RoundingModeKey = (typeof ROUNDING_MODES)[number];
 export interface TenantPublicProfile {
   slug: string;
   name: string;
-  branding: { primaryColor: string | null; accentColor: string | null; tagline: string | null };
+  branding: {
+    primaryColor: string | null;
+    accentColor: string | null;
+    tagline: string | null;
+    /** Same-origin path of the current logo (/api/v1/public/logo/<file>), or null. */
+    logoUrl: string | null;
+  };
+  website: { heroHeading: string | null; heroSubtext: string | null };
   contact: { phone: string | null; email: string | null; address: string | null };
   locale: string;
   timezone: string;

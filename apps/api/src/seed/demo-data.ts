@@ -91,6 +91,15 @@ export const DEMO_PLANS = [
 
 export type DemoPlanName = (typeof DEMO_PLANS)[number]['name'];
 
+/**
+ * FAKE phone customers per demo company (Phase 6), so the customer list is not empty. Made-up names and
+ * numbers; the mobile numbers are in the 7000 00000xx range.
+ */
+export const DEMO_PHONE_CUSTOMERS = [
+  { name: 'Demo Phone Customer One', mobile: '+917000000001', email: null },
+  { name: 'Demo Phone Customer Two', mobile: '+917000000002', email: 'phone.two@example.test' },
+] as const;
+
 export function demoEmail(slug: DemoTenantSlug, local: string): string {
   const tenant = DEMO_TENANTS.find((t) => t.slug === slug)!;
   return `${local}@${tenant.emailDomain}`;
@@ -218,6 +227,21 @@ export async function seedDemoData(
         update: {},
       });
       users[demoUser.role] = user.id;
+      // A registered customer always has a customer record (ADR-0015 §9).
+      if (demoUser.role === 'customer') {
+        await db.customer.upsert({
+          where: { tenantId_userId: { tenantId: tenant.id, userId: user.id } },
+          create: { tenantId: tenant.id, userId: user.id, name: demoUser.name, email },
+          update: { name: demoUser.name, email, anonymisedAt: null },
+        });
+      }
+    }
+    for (const phoneCustomer of DEMO_PHONE_CUSTOMERS) {
+      const exists = await db.customer.findFirst({
+        where: { tenantId: tenant.id, userId: null, mobile: phoneCustomer.mobile },
+        select: { id: true },
+      });
+      if (!exists) await db.customer.create({ data: { tenantId: tenant.id, ...phoneCustomer } });
     }
     tenants[demo.slug] = { id: tenant.id, host, users };
   }

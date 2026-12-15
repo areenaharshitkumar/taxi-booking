@@ -27,6 +27,10 @@ export const RATE_LIMITS = {
   tokenAction: { name: 'token-action', limit: 10, windowSeconds: 15 * 60, by: ['ip'] },
   refresh: { name: 'refresh', limit: 30, windowSeconds: 60, by: ['ip'] },
   twoStep: { name: 'two-step', limit: 5, windowSeconds: 60, by: ['ip'] },
+  /** Logo uploads (Phase 6). */
+  upload: { name: 'upload', limit: 20, windowSeconds: 10 * 60, by: ['ip'] },
+  /** Staff invitations send emails (Phase 6); per IP, not per address (the inviter chooses the address). */
+  invite: { name: 'invite', limit: 30, windowSeconds: 15 * 60, by: ['ip'] },
   default: { name: 'default', limit: 300, windowSeconds: 60, by: ['ip'] },
 } satisfies Record<string, RateLimitRule>;
 

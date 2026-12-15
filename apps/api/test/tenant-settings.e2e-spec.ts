@@ -60,12 +60,18 @@ describe('Tenant settings API', () => {
         minLeadTimeMinutes: 120,
         assignmentBufferMinutes: 60,
         roundingMode: 'NEAREST_1_HALF_UP',
+        // Phase 6 (owner decision Q-P6-5) and the setup checklist.
+        driverContactVisibility: 'ASSIGNED_UNTIL_COMPLETE',
+        driverContactMode: 'SHOW_NUMBER',
+        confirmedAt: null,
       },
       branding: {
         primaryColor: '#1d4ed8',
         accentColor: null,
         tagline: 'Demo tagline: outstation trips across North India',
+        logoUrl: null,
       },
+      website: { heroHeading: null, heroSubtext: null },
       contact: { phone: null, email: null, address: null },
       locale: 'en-IN',
       timezone: 'Asia/Kolkata',
@@ -118,6 +124,7 @@ describe('Tenant settings API', () => {
       primaryColor: '#aabbcc',
       accentColor: '#00ff7f',
       tagline: 'Safe rides, fair prices',
+      logoUrl: null,
     });
     await owner.patch('/api/v1/tenant/branding', { accentColor: null }).expect(200);
     expect((await view()).branding.accentColor).toBeNull();

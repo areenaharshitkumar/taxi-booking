@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import type { PermissionKey, SystemRoleKey } from '@taxi/shared';
+import type { ModuleKey, PermissionKey, SystemRoleKey } from '@taxi/shared';
 import { AuditService } from '../audit/audit.service';
 import { AppError } from '../common/app-error';
 import type { ClientInfo } from '../common/request-context';
@@ -7,6 +7,7 @@ import { APP_CONFIG, type AppConfig, webUrlForHost } from '../config/env';
 import { Prisma } from '../generated/prisma/client';
 import type { AuthTokenPurpose } from '../generated/prisma/enums';
 import { MailService } from '../mail/mail.service';
+import { PlanAccessService } from '../plans/plan-access.service';
 import type { Db } from '../prisma/prisma.service';
 import type { ResolvedTenant } from '../tenancy/tenant-context';
 import { TenantDb } from '../tenancy/tenant-db.service';
@@ -38,6 +39,8 @@ export interface Profile {
   tenant: { id: string; slug: string; name: string };
   roles: { key: string; name: string }[];
   permissions: PermissionKey[];
+  /** Plan modules that are on for the company (the dashboard shows "Not in your plan" for the others). */
+  modules: ModuleKey[];
 }
 
 function invalidCredentials(): AppError {
@@ -71,6 +74,7 @@ export class AuthService {
     private readonly roles: RolesService,
     private readonly audit: AuditService,
     private readonly mail: MailService,
+    private readonly plans: PlanAccessService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -323,9 +327,10 @@ export class AuthService {
       }),
     );
     if (!user) throw AppError.unauthenticated();
-    const [roles, permissions] = await Promise.all([
+    const [roles, permissions, modules] = await Promise.all([
       this.roles.rolesOf(tenant.id, userId),
       this.roles.permissionsOf(tenant.id, userId),
+      this.plans.enabledModules(),
     ]);
     return {
       user: {
@@ -338,6 +343,7 @@ export class AuthService {
       tenant: { id: tenant.id, slug: tenant.slug, name: tenant.displayName },
       roles,
       permissions: [...permissions].sort(),
+      modules: [...modules].sort(),
     };
   }
 
@@ -372,6 +378,16 @@ export class AuthService {
           select: { id: true },
         });
         await this.roles.assignRole(tx, tenant.id, user.id, 'customer');
+        // The company sees every registered customer in its customer list (ADR-0015 §9).
+        await tx.customer.create({
+          data: {
+            tenantId: tenant.id,
+            userId: user.id,
+            name: input.name,
+            mobile: input.mobile ?? null,
+            email: input.email,
+          },
+        });
         const token = await this.createToken(
           tx,
           tenant.id,
@@ -587,31 +603,43 @@ export class AuthService {
   // ------------------------------------------------------------------ invitations
 
   /**
-   * Invites a staff member, driver or owner (FR-AUTH-04). The UI for this arrives with staff management
-   * (Phase 6) and tenant creation (Phase 5); the flow itself is built and tested now.
+   * Invites a staff member, driver or owner (FR-AUTH-04): used by staff management (Phase 6) and tenant
+   * creation (Phase 5).
+   *   - requireNew: refuse an email that already has an account here (staff screens); otherwise a pending
+   *     invitation is sent again (Owner invitation from the Super Admin panel).
+   *   - beforeCreate: runs first inside the same transaction (e.g. the staff-limit check under a lock).
    */
   async invite(
     tenant: ResolvedTenant,
-    input: { email: string; name: string; roleKey: SystemRoleKey },
+    input: { email: string; name: string; roleKey: SystemRoleKey; mobile?: string | null },
     invitedBy: { actorType: 'USER' | 'PLATFORM_ADMIN'; actorId: string; supportSessionId?: string },
     client: ClientInfo,
+    options: { requireNew?: boolean; beforeCreate?: (tx: Db) => Promise<void> } = {},
   ): Promise<{ userId: string; emailSent: boolean }> {
     const result = await this.db.transaction(async (tx) => {
+      await options.beforeCreate?.(tx);
       const existing = await tx.user.findFirst({
         where: { tenantId: tenant.id, email: input.email, deletedAt: null },
         select: { id: true, status: true },
       });
-      if (existing && existing.status !== 'INVITED') {
+      if (existing && (options.requireNew || existing.status !== 'INVITED')) {
         throw new AppError(
           HttpStatus.CONFLICT,
           'ALREADY_EXISTS',
           'A user with this email already exists.',
+          { status: existing.status },
         );
       }
       const user =
         existing ??
         (await tx.user.create({
-          data: { tenantId: tenant.id, email: input.email, name: input.name, status: 'INVITED' },
+          data: {
+            tenantId: tenant.id,
+            email: input.email,
+            name: input.name,
+            mobile: input.mobile ?? null,
+            status: 'INVITED',
+          },
           select: { id: true, status: true },
         }));
       await this.roles.assignRole(tx, tenant.id, user.id, input.roleKey);
@@ -652,6 +680,62 @@ export class AuthService {
       client.requestId,
     );
     return { userId: result.userId, emailSent };
+  }
+
+  /**
+   * Sends a pending invitation again with a new link (the old link stops working). Only for INVITED users;
+   * the caller has already checked who may do this.
+   */
+  async resendInvite(
+    tenant: ResolvedTenant,
+    userId: string,
+    invitedBy: { actorType: 'USER'; actorId: string },
+    client: ClientInfo,
+  ): Promise<{ emailSent: boolean }> {
+    const sent = await this.db.transaction(async (tx) => {
+      const user = await tx.user.findFirst({
+        where: { id: userId, tenantId: tenant.id, deletedAt: null, status: 'INVITED' },
+        select: { id: true, email: true, name: true },
+      });
+      if (!user) {
+        throw new AppError(
+          HttpStatus.CONFLICT,
+          'CONFLICT',
+          'This person has no pending invitation.',
+        );
+      }
+      const token = await this.createToken(
+        tx,
+        tenant.id,
+        user.id,
+        'INVITE',
+        INVITE_TOKEN_HOURS * 60,
+      );
+      await this.audit.record(
+        {
+          action: 'staff.invite_resent',
+          tenantId: tenant.id,
+          actorType: invitedBy.actorType,
+          actorId: invitedBy.actorId,
+          entityType: 'user',
+          entityId: user.id,
+          client,
+        },
+        tx,
+      );
+      return { user, token };
+    });
+    const emailSent = await this.mail.sendAndLogFailure(
+      authEmails.invite({
+        to: sent.user.email,
+        name: sent.user.name,
+        company: tenant.displayName,
+        link: this.link(tenant, 'accept-invite', sent.token),
+        hours: INVITE_TOKEN_HOURS,
+      }),
+      client.requestId,
+    );
+    return { emailSent };
   }
 
   /** The invited person chooses a password; the account becomes ACTIVE and the email counts as verified. */

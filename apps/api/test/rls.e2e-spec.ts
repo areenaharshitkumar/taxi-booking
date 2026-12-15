@@ -14,11 +14,12 @@ import { createTestApp, type TestContext } from './helpers/test-app';
  * so a table added later is tested automatically.
  */
 
-/** Tables that every Phase 5 database must have under RLS (more are found automatically). */
+/** Tables that every Phase 6 database must have under RLS (more are found automatically). */
 const KNOWN_TENANT_TABLES = [
   'audit_logs',
   'auth_sessions',
   'auth_tokens',
+  'customers',
   'refresh_tokens',
   'role_permissions',
   'roles',
@@ -29,6 +30,8 @@ const KNOWN_TENANT_TABLES = [
   'tenant_feature_overrides',
   'tenant_limit_overrides',
   'tenant_module_overrides',
+  'tenant_pages',
+  'tenant_payment_details',
   'tenant_settings',
   'tenant_subscriptions',
   'user_roles',
@@ -160,6 +163,13 @@ describe('Row Level Security and database roles (T12, T13, T14)', () => {
           expiresAt: new Date(Date.now() + 3_600_000),
         },
       });
+      // Phase 6 tables (customers come from the seed).
+      await ctx.db.tenantPage.create({
+        data: { tenantId, slug: 'TERMS', title: 'Terms', body: 'isolation test page' },
+      });
+      await ctx.db.tenantPaymentDetails.create({
+        data: { tenantId, upiId: 'isolation.test@okbank' },
+      });
     }
     // Platform rows (no tenant) in the shared tables.
     await ctx.db.authSession.create({
@@ -280,6 +290,33 @@ describe('Row Level Security and database roles (T12, T13, T14)', () => {
         tx.tenant.findMany({ select: { id: true } }),
       );
       expect(visible).toEqual([{ id: A }]);
+    });
+
+    it('a company can rename only itself, and change nothing but its display and legal name (Phase 6)', async () => {
+      const renamed = await asTenant(appDb, A, (tx) =>
+        tx.tenant.update({
+          where: { id: A },
+          data: { displayName: 'Renamed by A', legalName: 'A Legal Pvt Ltd' },
+          select: { displayName: true },
+        }),
+      );
+      expect(renamed.displayName).toBe('Renamed by A');
+      // Another company's row is invisible: nothing to update.
+      await expect(
+        asTenant(appDb, A, (tx) =>
+          tx.tenant.updateMany({ where: { id: B }, data: { displayName: 'Hijacked' } }),
+        ),
+      ).resolves.toEqual({ count: 0 });
+      for (const data of [{ slug: 'renamed-a' }, { status: 'SUSPENDED' as const }]) {
+        await expect(
+          asTenant(appDb, A, (tx) => tx.tenant.update({ where: { id: A }, data })),
+        ).rejects.toThrow(/permission denied/i);
+      }
+      await expect(
+        asTenant(appDb, A, (tx) => tx.tenant.deleteMany({ where: { id: A } })),
+      ).rejects.toThrow(/permission denied/i);
+      const b = await ctx.db.tenant.findUniqueOrThrow({ where: { id: B } });
+      expect(b.displayName).not.toBe('Hijacked');
     });
 
     it('the setting never leaks to the next transaction on a pooled connection', async () => {
@@ -505,7 +542,7 @@ describe('Row Level Security and database roles (T12, T13, T14)', () => {
   });
 
   describe('the platform role sees platform rows only', () => {
-    it('cannot read users, roles or tenant settings at all', async () => {
+    it('cannot read users, roles, tenant settings, customers, pages or payment details at all', async () => {
       for (const query of [
         () => platformDb.user.count(),
         () => platformDb.role.count(),
@@ -513,6 +550,9 @@ describe('Row Level Security and database roles (T12, T13, T14)', () => {
         () => platformDb.authToken.count(),
         () => platformDb.tenantSettings.count(),
         () => platformDb.rolePermission.count(),
+        () => platformDb.customer.count(),
+        () => platformDb.tenantPage.count(),
+        () => platformDb.tenantPaymentDetails.count(),
       ]) {
         await expect(query()).rejects.toThrow(/permission denied/i);
       }

@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type { EffectiveAccess, ModuleKey, PaymentView, SubscriptionView } from '@taxi/shared';
+import type {
+  EffectiveAccess,
+  ModuleKey,
+  PaymentView,
+  PlanLimitKey,
+  SubscriptionView,
+} from '@taxi/shared';
 import { fromDbDate, fromDbDateOrNull } from '../common/dates';
 import type { Prisma } from '../generated/prisma/client';
 import type { Db } from '../prisma/prisma.service';
@@ -112,6 +118,18 @@ export class PlanAccessService {
     const tenantId = this.db.tenantId();
     const access = await this.db.transaction((tx) => this.load(tx, tenantId));
     return enabledModuleSet(effectiveModules(access.planModules, access.moduleOverrides));
+  }
+
+  /**
+   * The current tenant's limit for vehicles / drivers / staff (plan + override; null = no limit; no plan = 0).
+   * Pass the caller's transaction to read it together with the count it is compared with.
+   */
+  async limitOf(key: PlanLimitKey, tx?: Db): Promise<number | null> {
+    const tenantId = this.db.tenantId();
+    const access = tx
+      ? await this.load(tx, tenantId)
+      : await this.db.transaction((inner) => this.load(inner, tenantId));
+    return effectiveLimits(access.subscription?.plan ?? null, access.limitOverrides)[key].max;
   }
 
   /** What the company's own "My plan" page shows (GET /tenant/subscription). */
