@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { type FormEvent, useState, useSyncExternalStore } from 'react';
 import { ErrorNote } from '@/components/admin/bits';
 import { Alert, Button, Card, Field, TextInput } from '@/components/ui';
@@ -45,6 +46,9 @@ export default function AcceptInvitePage() {
           <div className="space-y-2">
             <Alert tone="ok">{t.done}</Alert>
             <p className="text-sm text-ink-muted">{t.doneNext}</p>
+            <Link href="/login" className="text-sm text-brand underline underline-offset-4">
+              {t.toLogin}
+            </Link>
           </div>
         ) : !token ? (
           <Alert tone="warn">{t.missingToken}</Alert>

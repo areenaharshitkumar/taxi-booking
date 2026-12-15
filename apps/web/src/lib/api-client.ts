@@ -30,7 +30,8 @@ export class ApiError extends Error {
 let csrfToken: string | null = null;
 
 /** Login steps and the session calls themselves never trigger a refresh. */
-const NO_REFRESH = /^\/platform\/auth\/(login|totp|refresh|logout)/;
+const NO_REFRESH =
+  /^\/(platform\/)?auth\/(login|totp|refresh|logout|csrf|register|verify-email|forgot-password|reset-password|accept-invite)/;
 
 async function ensureCsrf(): Promise<string> {
   if (csrfToken) return csrfToken;
@@ -41,16 +42,18 @@ async function ensureCsrf(): Promise<string> {
 
 async function raw(method: string, path: string, body?: unknown): Promise<unknown> {
   const headers: Record<string, string> = { Accept: 'application/json' };
+  const isForm = body instanceof FormData;
   if (method !== 'GET') {
     headers['X-CSRF-Token'] = await ensureCsrf();
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    // A FormData upload sets its own multipart Content-Type (with the boundary).
+    if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   }
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
       credentials: 'same-origin',
       cache: 'no-store',
     });
@@ -76,8 +79,9 @@ async function raw(method: string, path: string, body?: unknown): Promise<unknow
 }
 
 /**
- * One API call. A Super Admin call that answers 401 (access token expired after 15 minutes) refreshes the
- * session once and retries. A CSRF_INVALID answer gets a new token once and retries.
+ * One API call. A call that answers 401 (access token expired after 15 minutes) refreshes the session once
+ * and retries: Super Admin calls with the Super Admin session, company calls with the company session.
+ * A CSRF_INVALID answer gets a new token once and retries.
  */
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   try {
@@ -88,8 +92,8 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
       csrfToken = null;
       return ((await raw(method, path, body)) as { data: T } | null)?.data as T;
     }
-    if (error.status === 401 && path.startsWith('/platform/') && !NO_REFRESH.test(path)) {
-      await raw('POST', '/platform/auth/refresh');
+    if (error.status === 401 && !NO_REFRESH.test(path)) {
+      await raw('POST', path.startsWith('/platform/') ? '/platform/auth/refresh' : '/auth/refresh');
       return ((await raw(method, path, body)) as { data: T } | null)?.data as T;
     }
     throw error;
@@ -101,6 +105,12 @@ export const post = <T>(path: string, body?: unknown) => api<T>('POST', path, bo
 export const patch = <T>(path: string, body: unknown) => api<T>('PATCH', path, body);
 export const put = <T>(path: string, body: unknown) => api<T>('PUT', path, body);
 export const del = <T>(path: string) => api<T>('DELETE', path);
+/** Uploads one file as multipart/form-data in the field "file". */
+export const upload = <T>(path: string, file: File) => {
+  const form = new FormData();
+  form.append('file', file);
+  return api<T>('POST', path, form);
+};
 
 /** Forget the CSRF token (after logout the API issues a new one). */
 export function resetCsrf(): void {
