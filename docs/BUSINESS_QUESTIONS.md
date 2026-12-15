@@ -126,6 +126,29 @@ Decided by the owner ("OK, Phase 5 shuru karo", see ADR-0014):
   plan (the "Lite" test plan does not have it). Core modules that every plan always has: Company, Staff, Dashboard.
   Every company on every plan still sees when the platform's support team accessed its data (support-access list).
 
+## Phase 6 (Taxi Owner dashboard) — 2026-12-15
+Decided by the owner ("OK, Phase 6 shuru karo", see ADR-0015):
+- 🟡 **Q-P6-1 Who counts towards the staff limit:** Manager, Booking staff and Accountant, invited or active. Owner,
+  drivers (own limit in Phase 7), customers and deactivated staff do not count. *Default; the owner left this answer as
+  the placeholder, so it is taken as "default" — please confirm.*
+- 🟡 **Q-P6-2 Permissions:** the Owner switches permissions on/off for the three staff roles (Manager, Booking staff,
+  Accountant), never beyond the plan. Brand-new custom roles: Later. *Default; please confirm (placeholder left).*
+- 🟡 **Q-P6-3 Policy pages:** original plain-English templates (Terms, Privacy, Cancellation, About), marked
+  "Template — get lawyer review before going live" until the Owner marks them reviewed. Hindi later. Not legal advice.
+  *Default; please confirm (placeholder left).*
+- ✅ **Q-P6-4 Payment details:** text now — UPI ID, account holder name, account number, IFSC, bank name. Owner
+  additions (2026-12-15):
+  - **only the Owner** can change them (not Manager/staff, not the Super Admin support session);
+  - **every change goes to the audit log** (account number masked to its last 4 digits), and every Owner gets an email;
+  - the Owner chooses what customers see: **UPI only** or **UPI + bank details**.
+  - UPI QR code is generated automatically with the customer website (Phase 10, free, no paid service).
+- ✅ **Q-P6-5 Driver phone for the customer:** default from driver assignment until the trip ends (Owner can change it
+  to "never — customers call the office"). Owner addition: per company, **show the number** or **only a "Call driver"
+  button**. Note: a call button still opens the phone dialer with the number; real number masking needs a paid
+  call-masking service ("Coming soon").
+- Owner-only permissions that cannot be given to other roles: role permissions, payment details, GST settings,
+  cancellation policy, anonymising a customer (from Q-P3-1 and Q-P6-4).
+
 ## Platform name ideas (for owner to choose later)
 Working name stays "TaxiPlatform". Ideas below are original suggestions only — owner must check trademark (ipindia.gov.in) and domain availability before choosing:
 SawariDesk · FleetSetu · RahiCloud · GaadiGrid · SafarSetu · CabKhata · PahiyaHQ · ManzilOS · Raahdari

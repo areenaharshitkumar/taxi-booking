@@ -8,7 +8,7 @@
 | 3 | Database & Authentication | ✅ DONE (428 tests) | ✅ "PHASE 3 APPROVED" — 2026-12-12 |
 | 4 | Multi-Tenant Foundation | ✅ DONE (509 tests, isolation proof) | ✅ "PHASE 4 APPROVED" — 2026-12-13 |
 | 5 | Super Admin | ✅ DONE (578 tests, admin panel) | ✅ "PHASE 5 APPROVED" — 2026-12-14 |
-| 6 | Taxi Owner Dashboard | NOT STARTED | — |
+| 6 | Taxi Owner Dashboard | 🚧 IN PROGRESS (ADR-0015) | — |
 | 7 | Fleet & Driver Management | NOT STARTED | — |
 | 8 | Pricing Engine | NOT STARTED | — |
 | 9 | Booking System | NOT STARTED | — |
