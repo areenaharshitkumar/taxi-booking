@@ -227,7 +227,10 @@ describe('Staff and roles (Phase 6)', () => {
       expect(newToken).not.toBe(oldToken);
       const browser = await Browser.open(ctx, tenantHost('bareilly'));
       await browser
-        .post('/api/v1/auth/accept-invite', { token: oldToken, password: 'Night-Shift-Secure-2026!' })
+        .post('/api/v1/auth/accept-invite', {
+          token: oldToken,
+          password: 'Night-Shift-Secure-2026!',
+        })
         .expect(400);
       await owner.post(`/api/v1/staff/${invited.id}/resend-invite`).expect(200);
       await browser
