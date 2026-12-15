@@ -129,7 +129,7 @@ Each layer would stop a cross-tenant leak **even if the layer before it failed**
 - A free CAPTCHA option (needs an account) is listed as **Later**, only if spam appears.
 - Quote endpoint: rate-limited. It returns only the tenant's own published prices, which are public anyway.
 
-## 8. File uploads (MVP: tenant logo and hero image only)
+## 8. File uploads (MVP: tenant logo and hero image only; logo built in Phase 6, ADR-0015 §6)
 | Control | Value |
 |---|---|
 | Allowed types | PNG, JPEG, WebP, checked by **file content (magic bytes)**, not by name or claimed type. **SVG not allowed**, because it can carry scripts. |
@@ -250,6 +250,7 @@ Every row runs in CI with **two seeded tenants (A and B)**. A test passes only i
 | 3 | argon2id, sessions, refresh rotation, lockout, rate limits, CSRF, deny-by-default guard, auth audit events, authorization test matrix, **Super Admin TOTP + recovery codes + break-glass command** |
 | 4 | RLS + DB roles, composite FKs, tenant resolver, isolation test matrix T1–T20. **Built 2026-12-13** (ADR-0013); results and the rows that wait for later modules: `docs/PHASE4_ISOLATION_PROOF.md` |
 | 5 | Super Admin area: platform role may create/edit companies (never delete) and owns plans/subscriptions; new tenant tables under RLS (company reads its own rows only; plans private per company); support sessions + T20; `MODULE_NOT_IN_PLAN` in AccessGuard; platform switches cannot be turned on before "ENABLE <service>". **Built 2026-12-13** (ADR-0014). |
-| 6–12 | Each module adds its rows to both matrices. Money controls (Phase 11). Upload controls (Phase 7, Later). |
+| 6 | Company back office: logo upload by content (magic bytes) with size/pixel limits, stored outside the web root under random names, served only for the company of the host (**T16 ✅**); payment details Owner-only (not delegable, not changeable in a support session), audited with the account number masked, Owners emailed on every change; Owner-only permissions can never be given to another role; no one can give a role with more rights than they have or act on themselves / an Owner; staff limit checked under a per-company lock; deactivation and force logout end sessions at once; customers, pages and payment details under RLS; a company may rename only itself. **Built 2026-12-15** (ADR-0015). |
+| 7–12 | Each module adds its rows to both matrices. Money controls (Phase 11). Document upload controls (Phase 7, Later). |
 | 13 | Full audit: OWASP Top 10 review, dependency audit, re-run of all matrices, header/CSP check, backup/restore plan, report `13-SECURITY-AUDIT-REPORT.md` |
 | 14 | Network/firewall, TLS, backups, monitoring, production secrets, restore test |

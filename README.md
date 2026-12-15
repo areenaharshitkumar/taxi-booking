@@ -49,10 +49,13 @@ You need Windows, the VS Code editor, and about 30 minutes the first time.
    - The two demo companies' public data (Phase 4): http://bareilly.localhost:4000/api/v1/tenant/public-profile
      and http://demo2.localhost:4000/api/v1/tenant/public-profile
    - **Super Admin panel (Phase 5): http://admin.localhost:3000** (`superadmin@taxiplatform.test`, 2-step login)
+   - **Company dashboard (Phase 6): http://bareilly.localhost:3000/login** (`owner@demo-bareilly.test`; every demo
+     password is `DevOnly-Taxi-2026!`)
 
 **Already set up before Phase 4?** Run once: `npm run setup:env`, `npm run db:setup`, `npm run db:migrate`,
 `npm run db:seed` (details: `docs/LOCAL_SETUP_WINDOWS.md` §7).
 **Already set up before Phase 5?** Run once: `npm install`, `npm run db:migrate`, `npm run db:seed`.
+**Already set up before Phase 6?** Run once: `npm run db:migrate`, `npm run db:seed`.
 
 ---
 
@@ -84,7 +87,8 @@ You need Windows, the VS Code editor, and about 30 minutes the first time.
 ```
 apps/
   api/          NestJS backend (REST API under /api/v1, Swagger at /api/docs) + background worker (src/worker.ts)
-  web/          Next.js website: Super Admin panel (admin.localhost), company pages (later phases)
+  web/          Next.js website: Super Admin panel (admin.localhost), company dashboard (<company>.localhost/manage),
+                customer website (Phase 10)
 packages/
   shared/       Types and constants shared by API and website (error codes, permissions, roles)
 prisma/         Database schema and migrations (Prisma)

@@ -9,6 +9,8 @@
 | Push (FCM) | PushProvider | COMING SOON | Firebase project |
 | Online payments (Razorpay) | PaymentProvider | COMING SOON (manual payments only) | Razorpay account/KYC, test then live |
 | Distance (Google Maps) | DistanceProvider | COMING SOON (manual + route table) | Google Cloud billing, API key, budget alerts |
+| Call masking (hide the driver's number) | CallMaskingProvider (later) | COMING SOON. Phase 6 stores the owner's choice "show the number" / "only a Call driver button" (Q-P6-5); a call button still opens the dialer with the number | Paid call-masking provider, approval |
+| File storage (S3-compatible) | `FileStorage` (`apps/api/src/company/file-storage.ts`) | Local disk now (`storage/`, Phase 6 logos) | Phase 14: bucket + keys, backups |
 | Hosting (DigitalOcean) | — | NOT STARTED (local only) | Phase 14 approval |
 
 Super Admin 2-step login uses a free authenticator app (TOTP, RFC 6238): no SMS, no external service, no cost.

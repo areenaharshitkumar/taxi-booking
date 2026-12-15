@@ -41,7 +41,7 @@ npm run check   (format → lint → typecheck → build → all tests)
 | T13 | DB: no tenant context, or an empty one | ✅ 0 rows from **every** tenant table; setting never leaks on pooled connections (20 alternating runs) | rls › T13 (×4) |
 | T14 | Job for A loads B data; parallel jobs for A and B; job without a tenant | ✅ nothing found; never mixed (20 parallel); refuses to run | rls › T14 (×2), tenant-db unit |
 | T15 | Public profile of A and B requested alternately (host and `X-Tenant`) | ✅ never mixed; `Vary: Host, X-Tenant` | tenant-isolation › T15 |
-| T16 | B's logo/document URL from A | ⏳ Phase 6 (logo upload) / Phase 7 (documents) | — |
+| T16 | B's logo/document URL from A | ✅ (Phase 6) A's logo URL on B's host or with `X-Tenant: demo2` → 404; an old logo after replacement → 404. Documents: Phase 7 | owner-company › T16 |
 | T17 | Emails of A contain B data | ✅ A's email has only A's name and A's address (and vice versa) | tenant-isolation › T17 |
 | T18 | Suspended tenant | ✅ site 403 `TENANT_SUSPENDED`, login 403, existing session 403; A unaffected | tenant-isolation › T18 |
 | T19 | Same email in A and B | ✅ two separate accounts allowed | tenant-isolation › T19, database › same email |

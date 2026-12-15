@@ -8,7 +8,7 @@
 | 3 | Database & Authentication | ✅ DONE (428 tests) | ✅ "PHASE 3 APPROVED" — 2026-12-12 |
 | 4 | Multi-Tenant Foundation | ✅ DONE (509 tests, isolation proof) | ✅ "PHASE 4 APPROVED" — 2026-12-13 |
 | 5 | Super Admin | ✅ DONE (578 tests, admin panel) | ✅ "PHASE 5 APPROVED" — 2026-12-14 |
-| 6 | Taxi Owner Dashboard | 🚧 IN PROGRESS (ADR-0015) | — |
+| 6 | Taxi Owner Dashboard | ✅ DONE (owner dashboard, staff, customers; waiting for review) | — |
 | 7 | Fleet & Driver Management | NOT STARTED | — |
 | 8 | Pricing Engine | NOT STARTED | — |
 | 9 | Booking System | NOT STARTED | — |
@@ -19,53 +19,77 @@
 | 14 | Production Deployment | NOT STARTED | — |
 | 15 | Flutter Mobile Apps | NOT STARTED | — |
 
-## Last session summary (2026-12-13, Phase 5: Super Admin) — ✅ approved ("PHASE 5 APPROVED", 2026-12-14)
-Plan accepted by the owner ("OK, Phase 5 shuru karo"), answers Q-P5-1..5: screens now; placeholder plans + a test
-plan "Lite" without some modules; custom plans and per-company overrides in the panel; payment → suggested next period
-(confirmed by the Super Admin); support session 60 min; reminder time, reminder days and grace days editable.
-Commits: `82108e1` (ADR-0014), `ddfbc0b` (database), `4917870` (plan check), `e534908` (Super Admin API),
-`b1e4efa` (worker), `55481f7` (admin panel), plus the docs commit.
+## Last session summary (2026-12-15, Phase 6: Taxi Owner dashboard) — waiting for owner review
+Plan accepted by the owner ("OK, Phase 6 shuru karo"):
+- Q-P6-4 with additions: **Owner-only** payment details, every change in the audit log, and the Owner chooses
+  "UPI only" or "UPI + bank".
+- Q-P6-5 with an addition: show the number or **only a call button**, chosen per company.
+- Q-P6-1..3 were left as the placeholder text, so the **defaults** were used and are marked 🟡 in BUSINESS_QUESTIONS
+  (please confirm).
 
-**What we built** (ADR-0014)
-1. **Database:** plans (typed limits) + plan modules, one subscription per company, append-only payments,
-   per-company module/limit overrides (core modules can never be removed), support sessions, subscription notices,
-   one typed platform-settings row, job runs, `tenants.setup_completed_at`. RLS on every new tenant table; a company
-   reads only its own rows and **only the plan it is on**; the platform role may create/edit companies, never delete.
-2. **Plan check:** `403 MODULE_NOT_IN_PLAN` in AccessGuard (before the role check). Core modules Company, Staff,
-   Dashboard always on; no subscription → core only. Company endpoints: `GET /tenant/subscription`,
-   `/tenant/audit-logs` (plan module Audit), `/tenant/support-access` (every plan).
-3. **Super Admin API** (`/api/v1/platform/...`): companies (create with subdomain + trial + Owner invite in 3 safe
-   steps, edit, suspend/reactivate at once, finish setup), read-only staff/settings/audit as the company, plans,
-   subscriptions (change plan/cycle/grace, extend trial, cancel), manual payments with the suggested next period,
-   overrides, support sessions and support-only changes (T20), platform switches (ON refused until
-   "ENABLE <service>"), settings, audit viewer (one scope at a time), dashboard.
-4. **Background worker** (new dependency **BullMQ**, MIT): a 5-minute tick; the daily check runs once per India-time day
-   at the reminder time: reminders (7 and 1 days by default, one catch-up after downtime), PAST_DUE with grace,
-   EXPIRED after grace; **never suspends**; no email is ever sent twice; failed emails are retried.
-5. **Admin panel** at http://admin.localhost:3000: login with 2-step setup/verify, dashboard, companies (list, create,
-   detail with 5 tabs), plans, payments due, services, audit log, settings. Dev-only same-origin API proxy in Next.js
-   (keeps the Host header). `/accept-invite` page on company hosts for the new Owner.
-6. **Tests:** 69 new (578 total): plan check, company endpoints, Super Admin API (25), daily check + worker (13), plan
-   and date rules (unit), RLS matrix extended to every new table, plan privacy, platform-role rights, DB constraints.
-7. **Docs:** ADR-0014, BUSINESS_QUESTIONS (Phase 5), LOCAL_SETUP_WINDOWS (§7 update, §8 panel steps, troubleshooting),
-   README, 04 §9, 06 §11.6, 07 §11/§18, INTEGRATIONS, PHASE4_ISOLATION_PROOF (T20 now ✅).
+Commits: `cb40316` (ADR-0015), `acc8670` (database + shared + settings), `ff88f17` (API: company, staff, roles,
+customers), `d13ab12` (website), plus the docs commit.
 
-**Verification (2026-12-13):** `npm run check` → format ✅, lint ✅, typecheck ✅, build ✅, tests **578/578** ✅.
-Real run through the Next.js proxy (separate ports, **test** database): Super Admin login + 2-step setup + dashboard +
-creating a company worked, its website answered at once, Super Admin API on a company host → 404, `/admin` on a
-company host → 404, accept-invite page loads. Worker started on the owner's PC and ran the day's check.
+**What we built** (ADR-0015)
+1. **Database:**
+   - `customers` (website registrations + phone customers; existing registered customers copied in);
+   - `tenant_pages`;
+   - `tenant_payment_details`;
+   - new `tenant_settings` columns: GSTIN, logo, hero text, driver contact when/how, checklist confirmation;
+   - new Owner-only permission `payment_details.manage`;
+   - a company may rename only itself.
 
-**Done on the owner's PC:** `npm install` (BullMQ), `npm run db:migrate`, `npm run db:seed`; `npm run doctor`: all OK.
-The `npm run dev` that was already running still has the OLD API code: restart it (Ctrl + C, then `npm run dev`).
-One test invitation email ("Smoke Test Cabs") may be in Mailpit from the check above: it can be ignored.
+   All new tables are under RLS with CHECK rules (GSTIN, UPI ID, IFSC, account number, bank fields all-or-none).
+2. **Company API** (`/tenant/...`):
+   - profile: names and GSTIN, with a real GSTIN check;
+   - **logo upload**: content checked, 2 MB, 4000 px, no SVG; stored outside the web root and served only for the
+     company of the host (**T16 ✅**);
+   - **payment details**: Owner only, not even in a Super Admin support session; audited with the account number
+     masked; every Owner gets an email;
+   - **policy pages**: original templates, "reviewed by a lawyer" mark;
+   - driver-contact settings, setup checklist, dashboard tiles by permission.
+3. **Staff & roles:**
+   - invite within the plan's staff limit (`PLAN_LIMIT_REACHED`, checked under a lock);
+   - role change, deactivate (logged out at once), reactivate, resend invite, force logout;
+   - nobody acts on themselves, an Owner or someone with more rights;
+   - the Owner switches permissions of Manager / Booking staff / Accountant, never Owner-only ones and never beyond
+     the plan.
+4. **Customers:**
+   - list, search and pages; phone customers with a duplicate-mobile warning;
+   - edit (a registered customer's login email stays);
+   - Owner-only anonymise.
+5. **Website on the company address:**
+   - `/login`, `/forgot-password`, `/reset-password`;
+   - `/manage` with 12 screens (dashboard + checklist, profile, logo, website & payments, pages, booking settings,
+     staff, roles, customers, plan & support access, audit log, my devices);
+   - "Not in your plan" for modules outside the plan.
+6. **Tests:** new suites owner-company, staff, customers, image parser; the RLS matrix covers the new tables.
+7. **Docs:** ADR-0015, BUSINESS_QUESTIONS (Phase 6), LOCAL_SETUP_WINDOWS (Phase 6 update + "Trying the company
+   dashboard"), README, 04, 06 §11.5, 07 §8/§18, INTEGRATIONS (call masking, file storage), PHASE4_ISOLATION_PROOF (T16 ✅).
 
-**GitHub:** Phase 5 commits are **not pushed yet** (Phase 4 commits too, unless the owner pushed them).
+**Verification (2026-12-15):**
+- `npm run check` → see the result in the chat summary.
+- Real run through the Next.js website proxy (separate ports 4100/3100, **test** database):
+  - login, `/auth/me` with modules, and dashboard worked;
+  - logo upload through the proxy → 201, served as image/png with the same bytes;
+  - the same logo URL on demo2 → 404; SVG → 415;
+  - remove → old URL 404;
+  - logout → 401.
+- Smoke servers and files were removed afterwards.
+- One RLS test ("parallel jobs") once failed with a database pool timeout while the PC was busy. It passed on
+  re-run: a load effect, not a code error.
+
+**Done on the owner's PC:** `npm run db:migrate` and `npm run db:seed` (dev database: new tables + demo phone customers).
+The `npm run dev` that is running still has the **old API code** (new routes answer 404): **restart it** (Ctrl + C,
+then `npm run dev`).
 
 ## Next step
-1. Owner: `git push origin main`, then check the 3 CI jobs on GitHub → Actions (if not done yet).
-2. Owner: if not done yet, restart `npm run dev` so the new API and the worker run.
-3. **Phase 6: Taxi Owner dashboard.** Claude presents the plan first (company profile, logo upload, website settings,
-   payment instructions, policy pages, staff invite/roles within the plan's limits, customers, setup checklist).
+1. Owner: restart `npm run dev`, then try the company dashboard: `docs/LOCAL_SETUP_WINDOWS.md` §8 "Trying the company
+   dashboard" (http://bareilly.localhost:3000/login).
+2. Owner: confirm Q-P6-1..3 (defaults used) and, if available, the Bareilly client's real name, logo and GST status
+   (09 Q2).
+3. Owner: `git push origin main`, then check the 3 CI jobs on GitHub → Actions.
+4. After "PHASE 6 APPROVED": **Phase 7: Fleet & drivers** (plan first).
 
 ## Open questions
 - Real plan names and prices: owner decides later (change them in the panel).
@@ -90,6 +114,10 @@ One test invitation email ("Smoke Test Cabs") may be in Mailpit from the check a
 - Phase 5: Super Admin code reads company data only AS that company (`runAsTenant` + `TenantDb`); company changes go
   through `asSupport()` in `platform-tenants.controller.ts` (open support session required). A new tenant-facing
   module gets the plan check automatically through its permissions (`@taxi/shared` PERMISSIONS → module).
+- Phase 6: uploaded logos are stored in `storage/` (git-ignored; `FILE_STORAGE_DIR` in `.env`); tests use
+  `.local/test-storage`. Production storage (S3-compatible) and backups: Phase 14.
+- Phase 6: `npm run db:seed` switches the default permissions of the two **demo** companies' roles back on (role
+  changes made while testing on `bareilly`/`demo2` are undone; real companies are never seeded).
 - Phase 5: `npm run dev` starts three processes (api, worker, web). The worker runs from `apps/api/dist` and restarts
   when the API rebuilds. `NEXT_DIST_DIR=.next-smoke` lets a second web dev server run for checks.
 - npm 11 "allow-scripts" warnings for `argon2` / `@prisma/engines` are harmless: both work without their install scripts (argon2 ships prebuilt binaries; Prisma fetches its engine on first use). Checked on Windows; CI checks Linux.

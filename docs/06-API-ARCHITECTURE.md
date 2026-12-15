@@ -202,6 +202,18 @@ Legend: **MVP** unless marked *(Later)* or *(Soon)*. "Perm" = required permissio
 | `GET /customers` · `POST /customers` · `GET /customers/{id}` · `PATCH /customers/{id}` | `customer.read` / `customer.manage` |
 | `GET /customers/lookup?mobile=` | `customer.read` (duplicate warning) |
 | `POST /customers/{id}/anonymise` | `customer.anonymise` |
+
+**As built in Phase 6 (ADR-0015).** Company endpoints kept the `/tenant/...` prefix used since Phase 4:
+`GET/PATCH /tenant/profile` (`company.read`/`company.update`: names, GSTIN) ·
+`PATCH /tenant/website` (+ hero text) · `POST/DELETE /tenant/logo` (`branding.update`, multipart, 2 MB) ·
+`GET /tenant/payment-details` (`company.read`) · `PUT/DELETE /tenant/payment-details` (**`payment_details.manage`,
+Owner only**) · `GET /tenant/pages` · `PUT /tenant/pages/{slug}` · `POST /tenant/pages/{slug}/reset` ·
+`POST /tenant/pages/{slug}/reviewed` (`pages.manage`) · `POST /tenant/settings/confirm` (`settings.update`) ·
+`GET /tenant/setup-checklist` (`company.read`) · `GET /tenant/dashboard` (`dashboard.read`).
+Staff, roles and customers use the paths above, plus `POST /staff/{id}/reactivate` and
+`POST /staff/{id}/resend-invite` (`staff.manage`). Public: `GET /public/logo/{file}` (current logo of the company
+of the host only, else 404) and `GET /public/pages/{slug}`. New error codes: `PLAN_LIMIT_REACHED` (staff limit),
+`FILE_TOO_LARGE` (413), `FILE_TYPE_NOT_ALLOWED` (415). `GET /auth/me` also lists the company's enabled modules.
 | **Fleet** | |
 | `GET/POST /vehicle-categories` · `PATCH/DELETE /vehicle-categories/{id}` | `fleet.read` / `fleet.manage` |
 | `GET/POST /vehicles` · `GET/PATCH/DELETE /vehicles/{id}` | `fleet.read` / `fleet.manage` |

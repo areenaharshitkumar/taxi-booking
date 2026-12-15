@@ -230,6 +230,16 @@ npm run doctor       # every line must say OK
 ```
 If `npm run dev` was already running, stop it (`Ctrl + C`) and start it again: it now starts three parts.
 
+### Updating an existing setup to Phase 6 (once)
+Phase 6 (2026-12-15) adds new tables (customers, policy pages, payment details) and settings. No new package.
+```powershell
+npm run db:migrate   # customers, policy pages, payment details, logo and driver-contact settings
+npm run db:seed      # refreshes the demo data (adds two demo phone customers per company)
+npm run doctor       # every line must say OK
+```
+Restart `npm run dev` afterwards. Uploaded logos are saved in the `storage` folder inside the project (git ignores it;
+`FILE_STORAGE_DIR` in `.env` can point elsewhere).
+
 ---
 
 ## 8. Daily use
@@ -246,6 +256,7 @@ Open:
 - API documentation (Swagger): http://localhost:4000/api/docs
 - Email inbox (Mailpit): http://localhost:8025
 - **Super Admin panel (Phase 5): http://admin.localhost:3000**
+- **Company dashboard (Phase 6): http://bareilly.localhost:3000/login** (and http://demo2.localhost:3000/login)
 
 The terminal shows three coloured parts: `[api]`, `[worker]` (background jobs; it checks subscriptions once a day at
 the reminder time, 09:00 India time by default) and `[web]`.
@@ -288,6 +299,27 @@ The website pages for each company come in Phase 10; this is the data they will 
 In Swagger (http://localhost:4000/api/docs), log in as `owner@demo-two.test` with tenant `demo2` (steps below) and run
 **GET /api/v1/tenant/audit-logs** → `403 MODULE_NOT_IN_PLAN`. With `bareilly` (Pro) the same call answers 200. Then, in
 the panel, open *Second Demo Cabs → Modules & limits* and add **audit** for this company: the same call now answers 200.
+
+### Trying the company dashboard (Phase 6)
+1. Open http://bareilly.localhost:3000/login and log in as `owner@demo-bareilly.test` / `DevOnly-Taxi-2026!`.
+2. **Dashboard:** tiles (plan, staff used of the limit, customers) and the **setup checklist**. Each "Open" link leads
+   to the screen where that step is done.
+3. **Company profile:** names and GSTIN (try a wrong GSTIN: it is refused), phone and address.
+4. **Logo & colours:** upload a PNG/JPG/WebP (≤ 2 MB). Try an SVG or a renamed text file: refused.
+5. **Website & payments:** UPI ID, optional bank details, and **what customers see** (UPI only / UPI + bank). Open
+   Mailpit: every change emails the Owner. Log in as `manager@demo-bareilly.test`: the details are visible but cannot
+   be changed (Owner only).
+6. **Policy pages:** four templates with your details; edit, mark "reviewed by a lawyer", or go back to the template.
+7. **Booking settings:** includes the driver's phone (when / how) and the button "These settings look right".
+8. **Staff:** invite (Mailpit shows the invitation), change the role, deactivate (that person is logged out at once),
+   reactivate, log out everywhere. **Role permissions:** switch permissions for Manager / Booking staff / Accountant.
+9. **Customers:** search, add a phone customer (the same mobile shows a warning), open one, edit; Owner only:
+   anonymise on request.
+10. **Staff limit:** log in at http://demo2.localhost:3000/login as `owner@demo-two.test`. Its test plan Lite allows
+    1 staff member and it already has 3: inviting someone answers **"Your plan allows 1 staff member…"**
+    (`PLAN_LIMIT_REACHED`). Raise the limit in the Super Admin panel (*Modules & limits*) and try again.
+11. **Isolation:** after uploading the Bareilly logo, copy its address (right-click → copy image address), change
+    `bareilly` to `demo2` in it and open it: **404**. Customers of Bareilly never appear on demo2.
 
 ### Trying the login (Phase 3, before the login pages exist)
 1. Open Swagger: http://localhost:4000/api/docs

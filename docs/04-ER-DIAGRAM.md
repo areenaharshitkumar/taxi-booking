@@ -661,11 +661,19 @@ erDiagram
 | Plans (Phase 5) | `subscription_plans`, `plan_modules` | No `tenant_id`, but **RLS**: a company sees only the plan it is on (custom plans stay private); the platform role manages them. |
 | Tenants | `tenants` | RLS on `id`: the app role reads **only its own** row; the platform role reads all. |
 | Platform about a tenant | `tenant_domains`, `tenant_feature_overrides`, `tenant_subscriptions`, `subscription_payments`, `tenant_module_overrides`, `tenant_limit_overrides`, `support_sessions`, `subscription_notices` | Yes. Tenants may only **read** their own rows; only the Super Admin (platform role) writes them. |
-| Tenant | all other tables (`tenant_settings`, users, roles, `role_permissions`, `user_roles`, `auth_tokens`; later pages, fleet, drivers, customers, pricing, routes, quotes, bookings, trips, payments, invoices, notifications, sequences, idempotency keys) | **Yes** |
+| Tenant | all other tables (`tenant_settings`, users, roles, `role_permissions`, `user_roles`, `auth_tokens`; Phase 6: `customers`, `tenant_pages`, `tenant_payment_details`; later fleet, drivers, pricing, routes, quotes, bookings, trips, payments, invoices, notifications, sequences, idempotency keys) | **Yes** |
 | Mixed | `audit_logs`, `auth_sessions`, `refresh_tokens` | Yes. Tenant rows for the app role (current tenant only); rows with a null `tenant_id` (platform actions, Super Admin sessions) only for the platform role. `refresh_tokens.tenant_id` is copied from its session by a trigger. |
 
 Tenant lookup by host (`tenant_domains`) happens **before** a tenant is known. It uses the separate, read-only
 **platform database role** `taxi_platform` (ADR-0013), which can read tenants and domains but no tenant data.
+
+**Phase 6 table changes (ADR-0015):** `customers` (as in `05` §3.3; `user_id` set for website registrations,
+`(tenant_id, user_id)` unique; mobile/email not unique); `tenant_pages` (slug enum TERMS / PRIVACY / CANCELLATION /
+ABOUT, `is_template`, `reviewed_at`; a page without a row is shown from the template); `tenant_payment_details`
+(1:1 with `tenants`: UPI ID, all-or-none bank fields, `display_mode` UPI_ONLY / UPI_AND_BANK; Owner-only);
+`tenant_settings` + `gstin`, `logo_file`, `hero_heading`, `hero_subtext`, `driver_contact_visibility`,
+`driver_contact_mode`, `booking_settings_confirmed_at`. The app role may update only `display_name` and `legal_name`
+of its **own** `tenants` row (column grant + RLS).
 
 **Phase 5 table changes (ADR-0014):** plans with typed limits (`max_vehicles`, `max_drivers`, `max_staff`; NULL = no
 limit) instead of `limits jsonb`; **one** `tenant_subscriptions` row per tenant (updated in place, history in the audit
