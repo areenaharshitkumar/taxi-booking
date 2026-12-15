@@ -4,6 +4,8 @@ import { AuditModule } from './audit/audit.service';
 import { AccessGuard } from './auth/access.guard';
 import { AuthModule } from './auth/auth.module';
 import { HttpExceptionFilter } from './common/http-exception.filter';
+import { CompanyModule } from './company/company.module';
+import { CustomersModule } from './customers/customers.module';
 import { APP_CONFIG, type AppConfig } from './config/env';
 import { HealthModule } from './health/health.module';
 import { MailModule } from './mail/mail.module';
@@ -11,6 +13,7 @@ import { PlansModule } from './plans/plans.module';
 import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
+import { StaffModule } from './staff/staff.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { TenancyModule } from './tenancy/tenancy.module';
 import { CsrfGuard } from './security/csrf.guard';
@@ -33,6 +36,9 @@ export class AppModule {
         AuthModule,
         PlatformModule,
         SubscriptionsModule,
+        CompanyModule,
+        StaffModule,
+        CustomersModule,
         HealthModule,
       ],
       providers: [

@@ -208,6 +208,13 @@ export class Browser {
     return this.scoped(this.agent.delete(path)).set('X-CSRF-Token', this.csrf);
   }
 
+  /** multipart/form-data upload of one file in the field "file" (like the logo form). */
+  upload(path: string, content: Buffer, filename = 'logo.png', contentType = 'image/png') {
+    return this.scoped(this.agent.post(path))
+      .set('X-CSRF-Token', this.csrf)
+      .attach('file', content, { filename, contentType });
+  }
+
   /** The current value of one cookie in this browser, as it would be sent to `path`. */
   cookie(name: string, path = '/api/v1/auth/x'): string | undefined {
     const jar = (
