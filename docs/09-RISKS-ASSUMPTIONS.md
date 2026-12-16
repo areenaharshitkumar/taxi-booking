@@ -89,11 +89,11 @@ Everything else in `BUSINESS_QUESTIONS.md` is answered ✅. The items below are 
 | Q1 | **Final platform name & domain** (ideas in `BUSINESS_QUESTIONS.md`) | Phase 14 | Keep "TaxiPlatform" until then |
 | Q2 | Bareilly client's **company name, address, logo, contact**, and whether they are GST-registered | Phase 6 (placeholders until then) | Placeholder "Demo Taxi Co." |
 | Q3 | **Subscription plan names, prices and limits** | Phase 5 | Placeholder plans "Starter / Growth" with editable prices |
-| Q4 | **Real rate card**: per-km rates per category, driver allowance, night charge amount, extra km/hour, empty-return rule, airport/railway charges, local packages | Phase 8 | Claude drafts examples; you confirm |
-| Q5 | Should the **route table also store typical toll/parking estimates** per route, so quotes include them automatically? | Phase 8 | Yes, optional per route |
+| Q4 | **Real rate card**: per-km rates per category, driver allowance, night charge amount, extra km/hour, empty-return rule, airport/railway charges, local packages | Phase 8 | Claude drafts examples; you confirm (asked as Q-P8-1, 2026-12-16) |
+| Q5 | Should the **route table also store typical toll/parking estimates** per route, so quotes include them automatically? | Phase 8 | Yes, optional per route (asked as Q-P8-3, 2026-12-16) |
 | Q6 | Who at the client will **verify payments**, and should "verifier must differ from recorder" be on? | Phase 11 | Off (small team); Owner/Accountant verify |
 | Q7 | **Free-cancellation window** before pickup (currently none) | Phase 9 | None (Balanced policy as approved) |
-| Q8 | **Driver sees customer phone** from assignment until completion — OK for the client? | Phase 7/9 | Yes (as proposed) |
+| Q8 | **Driver sees customer phone** from assignment until completion — OK for the client? | Phase 7/9 | ✅ Yes: Q-P7-5 default, approved with Phase 7 (2026-12-16) |
 | Q9 | **Audit-log and accounting-record retention** period | Phase 13 | 3 years for audit logs, pending CA advice |
 | Q10 | **Invoice format** check (fields, GSTIN/SAC, numbering `INV/2026-27/0001`) | Phase 11 | Format as in SRS FR-PAY-12; CA to check |
 | Q11 | **Lawyer review** of terms, privacy and cancellation policy | Before go-live | Templates provided |

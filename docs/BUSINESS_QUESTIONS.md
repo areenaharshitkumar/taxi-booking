@@ -152,7 +152,8 @@ Decided by the owner ("OK, Phase 6 shuru karo", see ADR-0015):
 ## Phase 7 (Fleet & drivers) — 2026-12-16
 Plan presented to the owner after "PHASE 6 APPROVED". The owner wrote "OK, Phase 7 shuru karo" (2026-12-16) without
 separate answers, which the plan defined as accepting the defaults below (see ADR-0016), as in Phase 6. The owner
-confirms or changes them at the Phase 7 review:
+confirms or changes them at the Phase 7 review. **Outcome:** "PHASE 7 APPROVED" (2026-12-16) with no changes, so the
+defaults below stand as built:
 - ✅ **Q-P7-1 What counts towards the vehicle and driver limits:**
   - Vehicles: ACTIVE and MAINTENANCE count. INACTIVE and deleted ones do not. A car back from the workshop never hits
     the limit.
@@ -178,6 +179,38 @@ confirms or changes them at the Phase 7 review:
   - *Default:* shown from assignment until the trip is completed.
   - The company can switch to "hidden: the driver calls the office".
   - The setting is saved in Phase 7 and used for trips in Phase 9.
+
+## Phase 8 (Pricing) — 2026-12-16
+Plan presented to the owner after "PHASE 7 APPROVED" (plan: `docs/PROGRESS.md`, "Phase 8 plan"). Open, each with a
+suggested default:
+- 🟡 **Q-P8-1 Rate card** (`09` Q4):
+  - Does the Bareilly client have a rate card?
+  - *Default:* placeholder demo rates. Each company changes them in its pricing screen.
+
+    | Category | Per km | Driver allowance/day | Night/night | Extra hour | Local 8 h / 80 km |
+    |---|---|---|---|---|---|
+    | Sedan | ₹12 | ₹300 | ₹250 | ₹120 | ₹2,200 |
+    | SUV | ₹16 | ₹300 | ₹250 | ₹160 | ₹2,800 |
+    | Innova | ₹18 | ₹350 | ₹300 | ₹180 | ₹3,200 |
+    | Tempo Traveller | ₹24 | ₹400 | ₹350 | ₹250 | ₹4,800 |
+
+  - The extra km rate is the same as the per-km rate.
+- 🟡 **Q-P8-2 One-way trip, empty return:**
+  - *Default:* "full return" (the empty drive back is charged at the same km).
+  - Alternatives per category: none, fixed km, or a % of the distance.
+- 🟡 **Q-P8-3 Toll and parking per route** (`09` Q5):
+  - *Default:* yes. Each route may store a typical toll and parking amount. Quotes add them automatically as
+    "estimated, paid on actuals".
+- 🟡 **Q-P8-4 Airport and railway transfers:**
+  - *Default:* priced by km like a one-way trip (with their own rates per category), plus a flat airport or railway
+    charge. No driver allowance.
+  - Alternative: one fixed price per transfer. That is the "special route fares" feature (Later).
+- 🟡 **Q-P8-5 GST, when a company switches it on:**
+  - *Default:* fare lines are taxed (km, package, allowance, night, extra km/hour, airport/railway). Toll, parking and
+    state tax are not taxed (passed on at cost).
+  - Split: CGST + SGST; IGST can be chosen. No rate is built in.
+  - A CA must check this before going live.
+- Gate: the 5 worked examples (`docs/PRICING_EXAMPLES.md`) must be confirmed by the owner before engine code.
 
 ## Platform name ideas (for owner to choose later)
 Working name stays "TaxiPlatform". Ideas below are original suggestions only — owner must check trademark (ipindia.gov.in) and domain availability before choosing:

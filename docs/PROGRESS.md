@@ -9,8 +9,8 @@
 | 4 | Multi-Tenant Foundation | ✅ DONE (509 tests, isolation proof) | ✅ "PHASE 4 APPROVED" — 2026-12-13 |
 | 5 | Super Admin | ✅ DONE (578 tests, admin panel) | ✅ "PHASE 5 APPROVED" — 2026-12-14 |
 | 6 | Taxi Owner Dashboard | ✅ DONE (639 tests, company dashboard) | ✅ "PHASE 6 APPROVED" — 2026-12-16 |
-| 7 | Fleet & Driver Management | ✅ DONE (671 tests, fleet + drivers + driver area) | ⏳ waiting for "PHASE 7 APPROVED" |
-| 8 | Pricing Engine | NOT STARTED | — |
+| 7 | Fleet & Driver Management | ✅ DONE (671 tests, fleet + drivers + driver area) | ✅ "PHASE 7 APPROVED" — 2026-12-16 |
+| 8 | Pricing Engine | 📋 PLAN READY (waiting for "OK, Phase 8 shuru karo") | — |
 | 9 | Booking System | NOT STARTED | — |
 | 10 | Customer Website | NOT STARTED | — |
 | 11 | Payments & Notifications | NOT STARTED | — |
@@ -19,14 +19,158 @@
 | 14 | Production Deployment | NOT STARTED | — |
 | 15 | Flutter Mobile Apps | NOT STARTED | — |
 
-## Current state (2026-12-16): Phase 7 built, waiting for the owner's review
-- Phase 6: **"PHASE 6 APPROVED"** by the owner on **2026-12-16**. ADR-0015 is Accepted.
-- Phase 7: started after "OK, Phase 7 shuru karo" (2026-12-16) and **built the same day**. ADR-0016 is Proposed until
-  the owner writes **"PHASE 7 APPROVED"**.
-- Q-P7-1..5: the owner gave no separate answers, so the **defaults** are in use (as in Phase 6). The owner confirms
-  or changes them at the review (`docs/BUSINESS_QUESTIONS.md`, "Phase 7").
+## Current state (2026-12-16): Phase 7 approved, Phase 8 plan waiting for the owner's OK
+- Phase 7: **"PHASE 7 APPROVED"** by the owner on **2026-12-16**. ADR-0016 is Accepted. The owner did not change the
+  Q-P7-1..5 defaults, so they stand as built.
+- Owner's PC: `npm run db:migrate` was run on 2026-12-16 (dev database has the Phase 7 tables). `npm run db:seed`
+  (demo fleet) has **not** been run there yet; it waits for the owner's "seed chalao".
+- Phase 8 plan: presented to the owner on 2026-12-16. **No Phase 8 code is written yet.**
+- Coding starts only after "OK, Phase 8 shuru karo", with answers to Q-P8-1..5 (or "default"). Then a gate:
+  the 5 worked examples must be confirmed before any engine code.
+- The open questions with their defaults are saved in `docs/BUSINESS_QUESTIONS.md`, section "Phase 8 (Pricing)",
+  and repeated below.
 
-## Last session summary (2026-12-16, Phase 7: Fleet & drivers) — waiting for "PHASE 7 APPROVED"
+### Phase 8 plan: Pricing engine (about 3 days)
+Sources:
+- SRS FR-PRC-01..10 with the calculation order in §H, and FR-QTE-01..07;
+- `05` §3.4 and §6; `06` "Pricing & routes" and "Quotes";
+- ADR-0005 (money, versions, snapshots) and ADR-0008 (distance); `08` Phase 8.
+
+Already decided (Phase 1, `BUSINESS_QUESTIONS.md` B and B2):
+- min km per day is off (0) unless the company sets it;
+- trip days are calendar days, inclusive;
+- night charge is once per night with driving inside 22:00–06:00;
+- local trips use packages (e.g. 8 h / 80 km), and extra km and hours are charged separately;
+- toll, parking and other charges are separate lines, marked estimated or actual;
+- rounding: nearest ₹1, half-up, with a visible round-off line, and the lines always add up to the total;
+- advance is 20%, quote validity 48 h, GST off for a new company;
+- Manager may manage pricing and routes; GST settings are Owner-only (Q-P3-1).
+
+**Step 0, a gate before any code:**
+- Claude writes `docs/PRICING_EXAMPLES.md`: 5 worked Bareilly examples, line by line, with the demo rates (Q-P8-1).
+  1. one-way Bareilly → Delhi;
+  2. round trip Bareilly → Nainital over 2 days;
+  3. a trip with night driving;
+  4. a multi-day round trip Bareilly → Lucknow;
+  5. a local 8 h / 80 km package with extra km and hours on actuals.
+- The owner checks the totals and writes "examples theek hain", or says what is wrong.
+- The confirmed examples become tests.
+
+What gets built (MVP):
+1. **Route table:**
+   - from city, to city, km and typical duration;
+   - works both ways unless marked one-direction;
+   - optional toll and parking estimates per route (Q-P8-3);
+   - unique per company, ignoring upper/lower case; soft delete.
+2. **Distance** (`DistanceProvider`, ADR-0008):
+   - RouteTable;
+   - Manual (staff type km and hours);
+   - GoogleMaps answers `NOT_ENABLED` ("Coming soon").
+   - A route not in the table gives "quote on request".
+3. **Pricing rules per vehicle category and trip type** (ONE_WAY, ROUND_TRIP, LOCAL, AIRPORT_TRANSFER,
+   RAILWAY_TRANSFER):
+   - Fields: per-km rate, min km per day, driver allowance per day, night charge per night and the night window, extra
+     km rate, extra hour rate, empty-return rule (none / fixed km / % / full return, Q-P8-2), airport/railway charge
+     (Q-P8-4), and local packages (hours + km + price).
+   - Every save is a new **immutable version**; old versions are kept forever.
+     - The app database role may only read and add versions, never change or delete them.
+     - The screen says "changes apply to new quotes only".
+   - A "copy from" button fills a rule from another category or trip type.
+4. **GST settings** (Owner only, `tax.manage`):
+   - on/off (default off);
+   - the rate is typed by the company, never built in;
+   - CGST+SGST or IGST, GSTIN, SAC;
+   - which line types are taxed (Q-P8-5).
+   - Versioned like pricing, with a "get a CA to check" note.
+5. **Pure pricing engine:**
+   - No database or network inside; decimal.js, never floats; it has its own engine version string.
+   - Order, as in SRS §H:
+     1. chargeable km (with the empty-return and min-km rules);
+     2. base fare or package;
+     3. driver allowance;
+     4. night charges;
+     5. airport/railway charge;
+     6. toll, parking and other estimates;
+     7. GST;
+     8. round-off line;
+     9. advance.
+   - Each line is marked ESTIMATED/ACTUAL and INCLUDED/EXCLUDED.
+   - It refuses a result whose lines do not add up to the total.
+   - The "actual fare" calculation (extra km and hours on actuals) is built too, for Phase 9.
+   - Estimate nights: counted from the pickup time (and return time) plus the route's typical duration. Staff can
+     correct the number.
+6. **Fare calculator for staff:**
+   - API: `POST /quotes/calculate`, a preview that saves nothing.
+   - Screen: choose category, trip type, route or manual km, pickup and return times. It shows the itemised fare,
+     estimated total, advance and validity.
+7. **Setup checklist:** the steps "Pricing" and "Routes" become real.
+8. **Demo data:** Bareilly pricing for the 4 demo categories (placeholder rates) and a few demo routes (approximate
+   km, marked as demo). GST stays off.
+
+Not in Phase 8:
+- Saving quotes (`fare_quotes`, `fare_quote_items`, the commit-time "lines = total" database check), quote override
+  with a reason (FR-QTE-06) and cancellation-policy settings come in **Phase 9**, with bookings. The engine already
+  gives the full snapshot.
+- The public website quote (`POST /public/quotes`, city suggestions) comes in **Phase 10**.
+- Later: hill-station, seasonal and weekend pricing, coupons, special route fares, CSV route import, and Google Maps
+  (paid, "Coming soon").
+
+Security:
+- New company tables: `route_distances`, `pricing_rules`, `pricing_rule_versions`, `local_packages`,
+  `tax_config_versions`.
+- Each has `tenant_id`, composite foreign keys, FORCE RLS and grants.
+- The version tables are SELECT and INSERT only.
+- Isolation tests T1 for each table.
+- Permissions:
+  - Owner and Manager: `pricing.manage` and `route.manage`;
+  - Booking staff: view and calculate;
+  - `tax.manage`: Owner only.
+- The plan's `pricing` module is checked (`MODULE_NOT_IN_PLAN`).
+- Audit log: every new pricing version, GST change and route change.
+
+Commit order (tests after every commit, full `npm run check` at the end):
+0. `docs/PRICING_EXAMPLES.md` (owner confirms), then:
+1. ADR-0017
+2. Database migration and shared types
+3. Pricing engine with unit tests:
+   - the 5 confirmed examples;
+   - "lines = total" checked on many generated inputs.
+4. Routes and distance API, with tests
+5. Pricing rules, versions and GST API, with tests
+6. Fare calculator API and checklist steps, with tests
+7. Web screens (`/manage/pricing`, `/manage/routes`, `/manage/tax`, `/manage/fare-calculator`)
+8. Demo data, docs, the full check and a smoke test
+
+### Open questions for Phase 8 (owner to answer; suggested defaults)
+- 🟡 **Q-P8-1 Rate card** (`09` Q4):
+  - Does the Bareilly client have a rate card?
+  - *Default:* placeholder demo rates. Each company changes them in the pricing screen.
+
+    | Category | Per km | Driver allowance/day | Night/night | Extra hour | Local 8 h / 80 km |
+    |---|---|---|---|---|---|
+    | Sedan | ₹12 | ₹300 | ₹250 | ₹120 | ₹2,200 |
+    | SUV | ₹16 | ₹300 | ₹250 | ₹160 | ₹2,800 |
+    | Innova | ₹18 | ₹350 | ₹300 | ₹180 | ₹3,200 |
+    | Tempo Traveller | ₹24 | ₹400 | ₹350 | ₹250 | ₹4,800 |
+
+  - The extra km rate is the same as the per-km rate.
+- 🟡 **Q-P8-2 One-way trip, empty return:**
+  - *Default:* "full return" (the empty drive back is charged at the same km).
+  - Alternatives per category: none, fixed km, or a % of the distance.
+- 🟡 **Q-P8-3 Toll and parking per route** (`09` Q5):
+  - *Default:* yes. Each route may store a typical toll and parking amount. Quotes add them automatically as
+    "estimated, paid on actuals".
+- 🟡 **Q-P8-4 Airport and railway transfers:**
+  - *Default:* priced by km like a one-way trip (with their own rates per category), plus a flat airport or railway
+    charge. No driver allowance.
+  - Alternative: one fixed price per transfer. That is the "special route fares" feature (Later).
+- 🟡 **Q-P8-5 GST, when a company switches it on:**
+  - *Default:* fare lines are taxed (km, package, allowance, night, extra km/hour, airport/railway). Toll, parking and
+    state tax are not taxed (passed on at cost).
+  - Split: CGST + SGST; IGST can be chosen. No rate is built in.
+  - A CA must check this before going live.
+
+## Last session summary (2026-12-16, Phase 7: Fleet & drivers) — ✅ "PHASE 7 APPROVED"
 Commits: `4082e8d` (ADR-0016), `f9c94c2` (database + shared types), `a3fa84a` (fleet API), `0a98252` (drivers API),
 `436afbc` (dashboard, checklist, setting), `b999e84` (website), plus the demo data and docs commit.
 
@@ -96,16 +240,15 @@ Commits: `4082e8d` (ADR-0016), `f9c94c2` (database + shared types), `a3fa84a` (f
 - Smoke servers and files were removed afterwards.
 
 ## Next step
-1. Owner: try the new screens (`docs/LOCAL_SETUP_WINDOWS.md` → "Trying fleet and drivers (Phase 7)").
-   First run once: `npm run db:migrate`, `npm run db:seed`, then restart `npm run dev`.
-2. Owner: confirm the Q-P7-1..5 defaults or change any of them.
-3. Owner: write **"PHASE 7 APPROVED"**, then `git push origin main` (Claude does not push).
-4. Optional from the owner: the Bareilly client's real vehicle categories and models, real name, logo and GST status.
-5. After approval: Phase 8 (pricing engine). Its first step is 5 worked Bareilly fare examples for the owner to check
-   before any code (`08` Phase 8). The owner's real rates (or the client's rate card) are needed then.
+1. Owner: answer Q-P8-1..5 (or "default"), then write **"OK, Phase 8 shuru karo"**.
+2. Claude: write `docs/PRICING_EXAMPLES.md` (5 worked examples). The owner confirms the totals before any engine code.
+3. Owner: `git push origin main` when convenient (Claude does not push).
+4. Owner, optional: `npm run db:seed` on the dev database for the demo fleet (Claude runs it only when asked). It also
+   resets the demo logins' password, tagline and brand colour of the demo companies.
+5. Optional from the owner: the Bareilly client's real rate card, vehicle categories, name, logo and GST status.
 
 ## Open questions
-- **Q-P7-1..5:** defaults in use, waiting for the owner's confirmation (`docs/BUSINESS_QUESTIONS.md`, "Phase 7").
+- **Q-P8-1..5:** waiting for the owner (`docs/BUSINESS_QUESTIONS.md`, "Phase 8").
 - Real plan names and prices: owner decides later (change them in the panel).
 - `docs/09-RISKS-ASSUMPTIONS.md` §3 (Q1–Q12): still open, needed in later phases.
 - Audit-log retention: 3 years proposed, waiting for the owner's CA.

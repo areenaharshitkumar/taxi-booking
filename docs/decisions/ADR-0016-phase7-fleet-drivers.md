@@ -1,6 +1,6 @@
 # ADR-0016: Phase 7 implementation choices (Fleet & drivers)
 
-- **Status:** Proposed (plan OK: "OK, Phase 7 shuru karo", 2026-12-16; waits for "PHASE 7 APPROVED")
+- **Status:** Accepted ("PHASE 7 APPROVED", 2026-12-16; plan OK: "OK, Phase 7 shuru karo", 2026-12-16)
 - **Date:** 2026-12-16
 - **Builds on:** ADR-0005 (money, versions), ADR-0013 (tenant isolation), ADR-0014 (plans and limits), ADR-0015 (owner dashboard, staff limit)
 - **Requirements:** SRS FR-FLT-01…06, FR-DRV-01…05; `04` §5; `05` §3.3; `06` §8, §11.4, §11.5 ("Fleet", "Drivers"); `07` §17 (T1, T4, T10, T19); `08` Phase 7
