@@ -33,7 +33,9 @@ export type RevokeReason =
   // Phase 6: the company's Owner/Manager acted on a staff member or customer.
   | 'DEACTIVATED'
   | 'FORCE_LOGOUT'
-  | 'ANONYMISED';
+  | 'ANONYMISED'
+  // Phase 7: a driver's login was removed by the office (ADR-0016 §7).
+  | 'LOGIN_REMOVED';
 
 /** How long "this session is still active" is cached. Revocation deletes the cache entry at once. */
 const ACTIVE_CACHE_SECONDS = 300;

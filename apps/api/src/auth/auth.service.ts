@@ -608,13 +608,18 @@ export class AuthService {
    *   - requireNew: refuse an email that already has an account here (staff screens); otherwise a pending
    *     invitation is sent again (Owner invitation from the Super Admin panel).
    *   - beforeCreate: runs first inside the same transaction (e.g. the staff-limit check under a lock).
+   *   - afterCreate: runs inside the same transaction once the login exists (e.g. link it to a driver record).
    */
   async invite(
     tenant: ResolvedTenant,
     input: { email: string; name: string; roleKey: SystemRoleKey; mobile?: string | null },
     invitedBy: { actorType: 'USER' | 'PLATFORM_ADMIN'; actorId: string; supportSessionId?: string },
     client: ClientInfo,
-    options: { requireNew?: boolean; beforeCreate?: (tx: Db) => Promise<void> } = {},
+    options: {
+      requireNew?: boolean;
+      beforeCreate?: (tx: Db) => Promise<void>;
+      afterCreate?: (tx: Db, userId: string) => Promise<void>;
+    } = {},
   ): Promise<{ userId: string; emailSent: boolean }> {
     const result = await this.db.transaction(async (tx) => {
       await options.beforeCreate?.(tx);
@@ -643,6 +648,7 @@ export class AuthService {
           select: { id: true, status: true },
         }));
       await this.roles.assignRole(tx, tenant.id, user.id, input.roleKey);
+      await options.afterCreate?.(tx, user.id);
       const token = await this.createToken(
         tx,
         tenant.id,
