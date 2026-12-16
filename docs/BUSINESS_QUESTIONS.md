@@ -150,29 +150,31 @@ Decided by the owner ("OK, Phase 6 shuru karo", see ADR-0015):
   cancellation policy, anonymising a customer (from Q-P3-1 and Q-P6-4).
 
 ## Phase 7 (Fleet & drivers) — 2026-12-16
-Plan presented to the owner after "PHASE 6 APPROVED". Suggested defaults, waiting for the owner's answer:
-- 🟡 **Q-P7-1 What counts towards the vehicle and driver limits:**
+Plan presented to the owner after "PHASE 6 APPROVED". The owner wrote "OK, Phase 7 shuru karo" (2026-12-16) without
+separate answers, which the plan defined as accepting the defaults below (see ADR-0016), as in Phase 6. The owner
+confirms or changes them at the Phase 7 review:
+- ✅ **Q-P7-1 What counts towards the vehicle and driver limits:**
   - Vehicles: ACTIVE and MAINTENANCE count. INACTIVE and deleted ones do not. A car back from the workshop never hits
     the limit.
   - Drivers: ACTIVE and ON_LEAVE count. INACTIVE and deleted ones do not.
   - Making something active again checks the limit.
-- 🟡 **Q-P7-2 Driver login:**
+- ✅ **Q-P7-2 Driver login:**
   - Login is optional: the office can run everything without drivers logging in.
   - *Default:* an invitation email (free, the same safe link as staff).
   - Alternative: login with the mobile number and a first password set by the office, changed at first login. No
     email needed, about 1 extra day of work.
   - Login with an SMS code needs a paid SMS service: Later.
-- 🟡 **Q-P7-3 Example vehicle categories:**
+- ✅ **Q-P7-3 Example vehicle categories:**
   - *Default:* when the list is empty, one button adds 4 examples that can be edited: Sedan (4 seats), SUV (6),
     Innova (7), Tempo Traveller (12), all AC.
   - Alternative: every new company gets them automatically.
-- 🟡 **Q-P7-4 Vehicle documents:**
+- ✅ **Q-P7-4 Vehicle documents:**
   - Covered: RC, insurance, permit, fitness and PUC, one entry of each per vehicle. A renewal changes the expiry date;
     the old date stays in the audit log.
   - Warning 30 days before expiry. Alternative: the company chooses 7–90 days.
   - An expired insurance, permit or driving licence gives a warning when assigning a trip (Phase 9). Owner or
     Manager can continue with a reason.
-- 🟡 **Q-P7-5 Driver sees the customer's phone** (`09` Q8):
+- ✅ **Q-P7-5 Driver sees the customer's phone** (`09` Q8):
   - *Default:* shown from assignment until the trip is completed.
   - The company can switch to "hidden: the driver calls the office".
   - The setting is saved in Phase 7 and used for trips in Phase 9.
