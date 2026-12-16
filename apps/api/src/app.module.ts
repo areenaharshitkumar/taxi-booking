@@ -6,6 +6,7 @@ import { AuthModule } from './auth/auth.module';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { CompanyModule } from './company/company.module';
 import { CustomersModule } from './customers/customers.module';
+import { FleetModule } from './fleet/fleet.module';
 import { APP_CONFIG, type AppConfig } from './config/env';
 import { HealthModule } from './health/health.module';
 import { MailModule } from './mail/mail.module';
@@ -39,6 +40,7 @@ export class AppModule {
         CompanyModule,
         StaffModule,
         CustomersModule,
+        FleetModule,
         HealthModule,
       ],
       providers: [

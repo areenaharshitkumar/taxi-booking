@@ -103,8 +103,9 @@ leave entries are real deletes; the audit log keeps the record.
   - **expired:** the expiry date is before today (the expiry date itself is the last valid day);
   - **expiring soon:** today up to **30 days** ahead (`EXPIRY_WARNING_DAYS`, the same for every company);
   - **OK:** later than that.
-- **`GET /fleet/expiring?days=30`** (1–90, default 30): expired and soon-expiring documents of vehicles that are not
-  deleted, oldest first. **Driver licences** are in the same list for users who also have `driver.read`.
+- **`GET /fleet/expiring?days=30`** (1–90, default 30): expired and soon-expiring documents, oldest first.
+  **Driver licences** are in the same list for users who also have `driver.read`. Deleted and INACTIVE vehicles and
+  drivers are left out: they are not on the road.
 - **Dashboard:** counts of expired and soon-expiring documents and licences.
 - **At assignment (Phase 9):** an expired insurance, permit or licence gives a warning, and the Owner or Manager can
   continue with a reason.

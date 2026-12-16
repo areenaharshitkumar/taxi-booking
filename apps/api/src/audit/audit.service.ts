@@ -82,7 +82,25 @@ export type AuditAction =
   | 'role.permissions.updated'
   | 'customer.created'
   | 'customer.updated'
-  | 'customer.anonymised';
+  | 'customer.anonymised'
+  // Phase 7: fleet and drivers (ADR-0016). Driver entries name changed fields only, never personal values.
+  | 'vehicle_category.created'
+  | 'vehicle_category.updated'
+  | 'vehicle_category.deleted'
+  | 'vehicle_category.examples_added'
+  | 'vehicle.created'
+  | 'vehicle.updated'
+  | 'vehicle.deleted'
+  | 'vehicle.document.added'
+  | 'vehicle.document.updated'
+  | 'vehicle.document.removed'
+  | 'driver.created'
+  | 'driver.updated'
+  | 'driver.deleted'
+  | 'driver.login.invited'
+  | 'driver.login.removed'
+  | 'driver.leave.added'
+  | 'driver.leave.removed';
 
 export interface AuditEntry {
   action: AuditAction;
