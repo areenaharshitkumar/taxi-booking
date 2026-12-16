@@ -10,6 +10,7 @@ import {
 import { ensureSystemRoles } from '../auth/roles.service';
 import { addDays, todayIn, toDbDate } from '../common/dates';
 import type { Db } from '../prisma/prisma.service';
+import { seedDemoPricing } from './demo-pricing';
 
 /**
  * FAKE development data. No real people, companies or passwords.
@@ -474,6 +475,7 @@ export async function seedDemoData(
       if (!exists) await db.customer.create({ data: { tenantId: tenant.id, ...phoneCustomer } });
     }
     await seedDemoFleet(db, tenant.id, demo.slug, users.driver, today);
+    await seedDemoPricing(db, tenant.id, demo.slug, users.owner);
     tenants[demo.slug] = { id: tenant.id, host, users };
   }
   return { superAdminId: admin.id, plans, tenants };

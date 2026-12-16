@@ -274,6 +274,30 @@ answers `409 CONFLICT`. Driver area (§11.4): `GET /driver/me` and `GET /driver/
 | `GET /dashboard/summary` | `dashboard.read` |
 | `GET /reports/...` *(Later, Phase 12)* | `report.*` |
 
+**As built in Phase 8 (ADR-0017).**
+- `GET /pricing-settings` (`pricing.read`) · `POST /pricing-settings/versions` (`pricing.manage`): company-wide
+  empty-return rule, empty-return night charge and toll, night window, extra-time block.
+- `GET /pricing-rules` returns every category and every rule with its current version; `GET /pricing-rules/{id}`
+  adds the full history.
+- `POST /pricing-rules` creates version 1. `POST /pricing-rules/{id}/versions` saves the next one.
+  - Only the fields of the trip type are accepted (the others must be left out or 0).
+  - LOCAL rules carry 1–10 `packages`.
+  - Version saves (pricing rules, settings, GST) carry `basedOnVersionNo` and answer **`409 STALE_UPDATE`** with
+    `{ currentVersionNo }` when outdated.
+- `PATCH /pricing-rules/{id} { isActive }` switches a rule off or on. Rules are never deleted, and there is no
+  `GET /pricing-rules/{id}/versions` (the history is in the detail).
+- `GET /tax-config` returns the current version, the history and `companyGstin`. `POST /tax-config/versions` is
+  Owner-only and answers `409 CONFLICT` when GST is switched on without a GSTIN.
+- `GET /routes?q=` · `GET /routes/{id}` · `POST /routes` · `PATCH /routes/{id}` (with `version`) ·
+  `DELETE /routes/{id}`. A route whose reverse exists as a both-ways route answers `409 ALREADY_EXISTS`.
+- `POST /quotes/calculate` (`quote.create` **and** `pricing.read`) answers `200` with
+  `{ outcome: "QUOTED", quote, snapshot }` or `{ outcome: "QUOTE_ON_REQUEST", reason }` (`ROUTE_NOT_FOUND`,
+  `PRICING_NOT_SET`, `CATEGORY_INACTIVE`).
+  - `distance.source: "GOOGLE_MAPS"` → `501 NOT_ENABLED`.
+  - Estimates left out use the route's values; `null` means "paid on receipts".
+- `POST /quotes` (save), overrides and `GET /quotes/{id}` follow in Phase 9. `GET /cancellation-policy` follows with
+  the cancellation policy (Phase 9).
+
 ### 11.6 Platform (Super Admin, `admin.<domain>`)
 | Method & path | Purpose |
 |---|---|

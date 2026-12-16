@@ -91,6 +91,11 @@ How lines are marked:
 - In an estimate every line is **ESTIMATED**; in a final fare every line is **ACTUAL**.
 - **Included** lines are added to the total. **Excluded** lines are only shown for information (e.g. "Extra km: ₹12
   per km, charged on actuals").
+- As built, an estimate also lists these excluded information lines (they never change a total):
+  - extra km beyond the quoted km (when the company has an extra-km rate);
+  - toll and parking "paid on actual receipts" when there is no estimate;
+  - state tax / permit "if any" for one-way and round trips.
+  The tables below show only the ones that matter for each example.
 
 ---
 

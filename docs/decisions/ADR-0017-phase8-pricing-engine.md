@@ -182,8 +182,8 @@ It has its own version string (`ENGINE_VERSION = "1.0.0"`), stored in every snap
 - Input: trip type, vehicle category, package (LOCAL), from/to with `ROUTE_TABLE` or km and minutes with `MANUAL`
   (`GOOGLE_MAPS` → `501 NOT_ENABLED`), pickup time, return start time (round trip), optional estimates and nights.
 - Output: either `{ outcome: "QUOTED", quote, snapshot }` or `{ outcome: "QUOTE_ON_REQUEST", reason }` with reason
-  `ROUTE_NOT_FOUND`, `PRICING_NOT_SET` (no active rule with a version, or the package is gone) or
-  `CATEGORY_INACTIVE`.
+  `ROUTE_NOT_FOUND`, `PRICING_NOT_SET` (no active rule with a version) or `CATEGORY_INACTIVE`. A package id that is
+  not in the current version (the prices changed after the screen loaded) answers `400` on `packageId`.
 - A round trip's return start must not be before the outbound arrival. A trip may last at most 60 calendar days.
 - The quote shows: the lines, included and excluded items, the estimated total, the advance, and **valid until** (now
   + the company's quote validity).

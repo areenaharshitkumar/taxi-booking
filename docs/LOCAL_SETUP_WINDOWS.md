@@ -256,6 +256,22 @@ Restart `npm run dev` afterwards (Ctrl + C, then `npm run dev`).
 - "Something went wrong" on the login page, with `column … does not exist` in the API window, means the migration
   has not been applied yet.
 
+### Updating an existing setup to Phase 8 (once)
+Phase 8 (2026-12-16) adds prices, the route table and GST settings. No new package and nothing to install.
+```powershell
+npm run services:start      # PostgreSQL must be running
+npx prisma migrate status   # read-only: lists the migrations not yet applied
+npm run db:migrate          # adds 6 new, empty tables; nothing existing is changed or deleted
+npx prisma migrate status   # must now say "Database schema is up to date!"
+npm run db:seed             # demo fleet (if still missing) and demo prices + 3 demo routes (only if none exist yet)
+npm run doctor              # every line must say OK
+```
+Restart `npm run dev` afterwards (Ctrl + C, then `npm run dev`).
+- The demo prices are **placeholders, not real prices** (`docs/PRICING_EXAMPLES.md`). Each company changes them in
+  *Prices*. The demo routes are approximate.
+- `db:seed` deletes nothing, and adds demo prices only to a demo company that has no prices and no routes yet.
+- Do **not** use `npx prisma migrate dev` or `migrate reset` on the dev database: they can delete it.
+
 ---
 
 ## 8. Daily use
@@ -274,6 +290,8 @@ Open:
 - **Super Admin panel (Phase 5): http://admin.localhost:3000**
 - **Company dashboard (Phase 6): http://bareilly.localhost:3000/login** (and http://demo2.localhost:3000/login)
 - **Driver area (Phase 7): http://bareilly.localhost:3000/login** as `driver@demo-bareilly.test` → opens `/driver`
+- **Prices and fare calculator (Phase 8):** in the company dashboard, menu *Prices*, *Route table*, *GST settings*,
+  *Fare calculator*
 
 The terminal shows three coloured parts: `[api]`, `[worker]` (background jobs; it checks subscriptions once a day at
 the reminder time, 09:00 India time by default) and `[web]`.
@@ -364,6 +382,26 @@ added 4 categories, 5 vehicles and 3 drivers (all fake).
    plan".
 9. **Isolation:** both companies have a vehicle `UP25DM1001` (numbers are unique per company only). Copy the address
    of a Bareilly vehicle page, change `bareilly` to `demo2`: "Not found".
+
+### Trying prices and the fare calculator (Phase 8)
+Log in at http://bareilly.localhost:3000/login as `owner@demo-bareilly.test` / `DevOnly-Taxi-2026!`. The demo seed has
+added the **demo rate card** (placeholders) for the 4 categories (one-way, round trip, local 8 h / 80 km) and 3 demo
+routes (Delhi, Nainital, Lucknow).
+1. **Dashboard:** the checklist steps *Prices* and *Route table* are real now (and done).
+2. **Fare calculator:** Sedan, One-way, *From the route table*, Bareilly → Delhi, pickup 15 Jan 2027 08:00 →
+   **₹6,850**, advance **₹1,370** (worked example 1). Try Delhi → Bareilly (the route works both ways), then Bareilly →
+   Agra (not in the table: *Quote on request*), then *Type the km*. Try Innova at 21:00 (example 3: **₹10,550**, 2 days,
+   1 night) and a round trip to Lucknow with the Tempo Traveller (example 4: **₹14,166**).
+3. **Prices:** open Sedan · One-way, change the per-km rate and save: version 2 appears in the history, version 1 stays
+   unchanged. Calculate again: the new rate is used. Try *Copy from* to fill another category.
+4. **Company pricing rules:** e.g. switch the empty return to *Not charged* or switch on *the empty drive back also
+   counts for the night charge*; every save is a new version.
+5. **Route table:** add a route, give one route its own empty-return rule (worked example 1b: **₹3,850**).
+6. **GST settings:** off. Switching it on needs your GSTIN in *Company profile*; the red warning stays until you tick
+   "A CA has checked these settings". Only the Owner can change them (log in as `manager@demo-bareilly.test`: read
+   only).
+7. **Permissions:** as `staff@demo-bareilly.test` you can calculate fares and see prices, but not change them. As
+   `accountant@demo-bareilly.test` you can see prices but not use the calculator.
 
 ### Trying the login (Phase 3, before the login pages exist)
 1. Open Swagger: http://localhost:4000/api/docs

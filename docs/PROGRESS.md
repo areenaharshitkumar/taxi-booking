@@ -10,7 +10,7 @@
 | 5 | Super Admin | ✅ DONE (578 tests, admin panel) | ✅ "PHASE 5 APPROVED" — 2026-12-14 |
 | 6 | Taxi Owner Dashboard | ✅ DONE (639 tests, company dashboard) | ✅ "PHASE 6 APPROVED" — 2026-12-16 |
 | 7 | Fleet & Driver Management | ✅ DONE (671 tests, fleet + drivers + driver area) | ✅ "PHASE 7 APPROVED" — 2026-12-16 |
-| 8 | Pricing Engine | 🔨 STARTED: Step 0 worked examples waiting for "examples theek hain" | — |
+| 8 | Pricing Engine | 🔨 BUILT, full test run pending (engine + prices + routes + GST + fare calculator) | — |
 | 9 | Booking System | NOT STARTED | — |
 | 10 | Customer Website | NOT STARTED | — |
 | 11 | Payments & Notifications | NOT STARTED | — |
@@ -19,252 +19,90 @@
 | 14 | Production Deployment | NOT STARTED | — |
 | 15 | Flutter Mobile Apps | NOT STARTED | — |
 
-## Current state (2026-12-16): Phase 8 started, Step 0 (worked examples) waiting for the owner
-- Phase 7: **"PHASE 7 APPROVED"** by the owner on **2026-12-16**. ADR-0016 is Accepted. The owner did not change the
-  Q-P7-1..5 defaults, so they stand as built.
-- Owner's PC: `npm run db:migrate` was run on 2026-12-16 (dev database has the Phase 7 tables). `npm run db:seed`
-  (demo fleet) has **not** been run there yet; it waits for the owner's "seed chalao".
-- Phase 8: the owner wrote **"OK, Phase 8 shuru karo"** on 2026-12-16 and answered Q-P8-1..5 (saved in
-  `docs/BUSINESS_QUESTIONS.md`, "Phase 8"). Changes to the plan from those answers:
-  - **Q-P8-2:** the empty-return rule is a **company-level setting** (default "full return") with an optional
-    **per-route override**, instead of one rule per category. The route's value wins when set.
-  - **Q-P8-5:** the GST rate and the taxable lines are both configurable; the docs and the GST screen say clearly that
-    a CA must verify the setup.
-- **Step 0 done, waiting for the owner:** `docs/PRICING_EXAMPLES.md` has 5 worked examples plus 3 variants (route
-  override, minimum km per day, GST with round-off). The totals were checked with exact decimal maths.
-- The examples raised 4 new questions, **Q-P8-6..9**, each with a default (`PRICING_EXAMPLES.md` §6).
-- **No Phase 8 code is written yet.** Engine code starts only after "examples theek hain" (with answers to
-  Q-P8-6..9, or "default").
+## Current state (2026-12-16): Phase 8 built; the full test run is still pending
+- Phase 7: **"PHASE 7 APPROVED"** (2026-12-16). Owner's PC: `npm run db:migrate` was run for Phase 7; `npm run db:seed`
+  has not been run there yet.
+- Phase 8: "OK, Phase 8 shuru karo" with answers to Q-P8-1..5 (2026-12-16). The worked examples
+  (`docs/PRICING_EXAMPLES.md`) were **provisionally approved** with Q-P8-6..9 = default, and Q-P8-7/Q-P8-8 configurable
+  per company ("OK, ye examples provisional approve hain. Phase 8 shuru karo"). Provisional = demo rates: when the
+  real rate card arrives, the examples and their tests are verified again.
+- **All Phase 8 steps are built and committed** (ADR-0017). See "Last session summary" below.
+- **Verification is not finished:** the full `npm run check` passed format, lint, typecheck and build (38 pages), but
+  the test step was **stopped by Claude Code because the PC was low on memory**, before any result. Not re-run
+  without the owner's OK. What did pass during the session is listed under "Verification".
+- Waiting for: the owner's OK to run the full check again (close other apps first), then the owner's review and
+  **"PHASE 8 APPROVED"**.
 
-### Phase 8 plan: Pricing engine (about 3 days)
-Sources:
-- SRS FR-PRC-01..10 with the calculation order in §H, and FR-QTE-01..07;
-- `05` §3.4 and §6; `06` "Pricing & routes" and "Quotes";
-- ADR-0005 (money, versions, snapshots) and ADR-0008 (distance); `08` Phase 8.
+## Last session summary (2026-12-16, Phase 8: Pricing engine) — built, waiting for verification and review
+Commits: `6cd22ed` (worked examples), `7d561a2` (ADR-0017), `28d46d7` (database + shared types), `123b509` (pricing
+engine), `a878ca8` (API), `ceffbcf` (website), plus the demo-data and docs commit.
 
-Already decided (Phase 1, `BUSINESS_QUESTIONS.md` B and B2):
-- min km per day is off (0) unless the company sets it;
-- trip days are calendar days, inclusive;
-- night charge is once per night with driving inside 22:00–06:00;
-- local trips use packages (e.g. 8 h / 80 km), and extra km and hours are charged separately;
-- toll, parking and other charges are separate lines, marked estimated or actual;
-- rounding: nearest ₹1, half-up, with a visible round-off line, and the lines always add up to the total;
-- advance is 20%, quote validity 48 h, GST off for a new company;
-- Manager may manage pricing and routes; GST settings are Owner-only (Q-P3-1).
+**What we built** (ADR-0017)
+1. **Database** (migration `20261216143947_pricing`): six company tables, each with `tenant_id`, composite foreign keys,
+   FORCE RLS and grants:
+   - `pricing_settings_versions` (company rules), `pricing_rules`, `pricing_rule_versions`, `local_packages`,
+     `tax_config_versions` (GST), `route_distances` (route table);
+   - the four **version tables are SELECT/INSERT only** for the app: a saved version can never be changed or
+     deleted, so a quote snapshot that points to it stays true;
+   - CHECKs: money never negative, empty-return value fits its mode, GST rate required when on, only known line types
+     taxed; routes unique per direction ignoring case.
+2. **Pure pricing engine** (`apps/api/src/pricing/engine`): no database, network or clock; decimal money (never
+   floats); the order of SRS §H; calendar days and nights in the company time zone; refuses any result whose lines do
+   not add up to the total; `calculateFinal()` for the fare after the trip (Phase 9).
+3. **Company pricing rules** (one per company, versioned): empty return (default full return; a route can override,
+   Q-P8-2), empty drive back counts for night charge / toll (default off, Q-P8-7/8), night window 22:00–06:00, extra
+   time in 30-minute blocks (Q-P8-9). All configurable.
+4. **Prices** per vehicle category and trip type (one-way, round trip, local packages, airport, railway): only the
+   fields of the trip type; every save is a new version (`409 STALE_UPDATE` on a stale screen); switch off/on; full
+   history; "copy from" on the screen.
+5. **GST** (Owner only): off by default, no rate built in, the company chooses the taxed lines, CGST+SGST or IGST,
+   needs the GSTIN in the company profile, red "get a CA to verify" warning until the Owner ticks the CA box.
+6. **Route table**: km, driving time, both ways or one way, toll per direction, parking per trip, own empty-return
+   rule.
+7. **Fare calculator** (`POST /quotes/calculate`, staff screen): route table or typed km (Google Maps answers "Coming
+   soon"), itemised lines, advance, validity; "quote on request" for an unknown route or missing prices; returns the
+   **snapshot** that re-prices exactly, whatever changes later.
+8. **Setup checklist:** *Prices* and *Route table* are real steps now.
+9. **Website:** `/manage/pricing`, `/manage/routes`, `/manage/tax`, `/manage/fare-calculator`.
+10. **Demo data:** `bareilly` gets the demo rate card (4 categories × one-way, round trip, local 8 h / 80 km) and 3
+    demo routes; `demo2` gets Sedan one-way and one route. Marked "Demo rates: placeholders, not real prices". GST off.
+11. **Docs:** ADR-0017, PRICING_EXAMPLES (status, info lines), BUSINESS_QUESTIONS (Phase 8 answers), 04 (Phase 8
+    tables), 06 (as built), 07 §18, PHASE4_ISOLATION_PROOF (T1, T4), INTEGRATIONS (distance), LOCAL_SETUP_WINDOWS
+    ("Updating … to Phase 8", "Trying prices"), README (status was still "Phase 3": fixed).
 
-**Step 0, a gate before any code:**
-- Claude writes `docs/PRICING_EXAMPLES.md`: 5 worked Bareilly examples, line by line, with the demo rates (Q-P8-1).
-  1. one-way Bareilly → Delhi;
-  2. round trip Bareilly → Nainital over 2 days;
-  3. a trip with night driving;
-  4. a multi-day round trip Bareilly → Lucknow;
-  5. a local 8 h / 80 km package with extra km and hours on actuals.
-- The owner checks the totals and writes "examples theek hain", or says what is wrong.
-- The confirmed examples become tests.
-
-What gets built (MVP):
-1. **Route table:**
-   - from city, to city, km and typical duration;
-   - works both ways unless marked one-direction;
-   - optional toll and parking estimates per route (Q-P8-3);
-   - unique per company, ignoring upper/lower case; soft delete.
-2. **Distance** (`DistanceProvider`, ADR-0008):
-   - RouteTable;
-   - Manual (staff type km and hours);
-   - GoogleMaps answers `NOT_ENABLED` ("Coming soon").
-   - A route not in the table gives "quote on request".
-3. **Pricing rules per vehicle category and trip type** (ONE_WAY, ROUND_TRIP, LOCAL, AIRPORT_TRANSFER,
-   RAILWAY_TRANSFER):
-   - Fields: per-km rate, min km per day, driver allowance per day, night charge per night and the night window, extra
-     km rate, extra hour rate, airport/railway charge (Q-P8-4), and local packages (hours + km + price).
-   - The empty-return rule (none / fixed km / % / full return) is a **company-level** setting, default full return,
-     with an optional per-route override (owner's Q-P8-2 answer).
-   - Every save is a new **immutable version**; old versions are kept forever.
-     - The app database role may only read and add versions, never change or delete them.
-     - The screen says "changes apply to new quotes only".
-   - A "copy from" button fills a rule from another category or trip type.
-4. **GST settings** (Owner only, `tax.manage`):
-   - on/off (default off);
-   - the rate is typed by the company, never built in;
-   - CGST+SGST or IGST, GSTIN, SAC;
-   - which line types are taxed (Q-P8-5).
-   - Versioned like pricing, with a "get a CA to check" note.
-5. **Pure pricing engine:**
-   - No database or network inside; decimal.js, never floats; it has its own engine version string.
-   - Order, as in SRS §H:
-     1. chargeable km (with the empty-return and min-km rules);
-     2. base fare or package;
-     3. driver allowance;
-     4. night charges;
-     5. airport/railway charge;
-     6. toll, parking and other estimates;
-     7. GST;
-     8. round-off line;
-     9. advance.
-   - Each line is marked ESTIMATED/ACTUAL and INCLUDED/EXCLUDED.
-   - It refuses a result whose lines do not add up to the total.
-   - The "actual fare" calculation (extra km and hours on actuals) is built too, for Phase 9.
-   - Estimate nights: counted from the pickup time (and return time) plus the route's typical duration. Staff can
-     correct the number.
-6. **Fare calculator for staff:**
-   - API: `POST /quotes/calculate`, a preview that saves nothing.
-   - Screen: choose category, trip type, route or manual km, pickup and return times. It shows the itemised fare,
-     estimated total, advance and validity.
-7. **Setup checklist:** the steps "Pricing" and "Routes" become real.
-8. **Demo data:** Bareilly pricing for the 4 demo categories (placeholder rates) and a few demo routes (approximate
-   km, marked as demo). GST stays off.
-
-Not in Phase 8:
-- Saving quotes (`fare_quotes`, `fare_quote_items`, the commit-time "lines = total" database check), quote override
-  with a reason (FR-QTE-06) and cancellation-policy settings come in **Phase 9**, with bookings. The engine already
-  gives the full snapshot.
-- The public website quote (`POST /public/quotes`, city suggestions) comes in **Phase 10**.
-- Later: hill-station, seasonal and weekend pricing, coupons, special route fares, CSV route import, and Google Maps
-  (paid, "Coming soon").
-
-Security:
-- New company tables: `route_distances`, `pricing_rules`, `pricing_rule_versions`, `local_packages`,
-  `tax_config_versions`.
-- Each has `tenant_id`, composite foreign keys, FORCE RLS and grants.
-- The version tables are SELECT and INSERT only.
-- Isolation tests T1 for each table.
-- Permissions:
-  - Owner and Manager: `pricing.manage` and `route.manage`;
-  - Booking staff: view and calculate;
-  - `tax.manage`: Owner only.
-- The plan's `pricing` module is checked (`MODULE_NOT_IN_PLAN`).
-- Audit log: every new pricing version, GST change and route change.
-
-Commit order (tests after every commit, full `npm run check` at the end):
-0. `docs/PRICING_EXAMPLES.md` (owner confirms), then:
-1. ADR-0017
-2. Database migration and shared types
-3. Pricing engine with unit tests:
-   - the 5 confirmed examples;
-   - "lines = total" checked on many generated inputs.
-4. Routes and distance API, with tests
-5. Pricing rules, versions and GST API, with tests
-6. Fare calculator API and checklist steps, with tests
-7. Web screens (`/manage/pricing`, `/manage/routes`, `/manage/tax`, `/manage/fare-calculator`)
-8. Demo data, docs, the full check and a smoke test
-
-### Questions for Phase 8
-Q-P8-1..5 were **answered by the owner on 2026-12-16** (see "Current state" above and `BUSINESS_QUESTIONS.md`). Still
-open: **Q-P8-6..9** from the worked examples (`docs/PRICING_EXAMPLES.md` §6). The original Q-P8-1..5 text:
-- ✅ **Q-P8-1 Rate card** (`09` Q4):
-  - Does the Bareilly client have a rate card?
-  - *Default:* placeholder demo rates. Each company changes them in the pricing screen.
-  - ⚠️ **These rates are demo placeholders only, not real prices.** The real rate card will come from the Bareilly
-    client. Until then the demo data and the worked examples (`docs/PRICING_EXAMPLES.md`) use these numbers. When
-    the real card arrives, the company enters it in the pricing screen, and the examples are recalculated with it.
-
-    | Category | Per km | Driver allowance/day | Night/night | Extra hour | Local 8 h / 80 km |
-    |---|---|---|---|---|---|
-    | Sedan | ₹12 | ₹300 | ₹250 | ₹120 | ₹2,200 |
-    | SUV | ₹16 | ₹300 | ₹250 | ₹160 | ₹2,800 |
-    | Innova | ₹18 | ₹350 | ₹300 | ₹180 | ₹3,200 |
-    | Tempo Traveller | ₹24 | ₹400 | ₹350 | ₹250 | ₹4,800 |
-
-  - The extra km rate is the same as the per-km rate.
-- ✅ **Q-P8-2 One-way trip, empty return:**
-  - *Default:* "full return" (the empty drive back is charged at the same km).
-  - Alternatives per category: none, fixed km, or a % of the distance. (Owner's answer: company-level setting plus a
-    per-route override.)
-- ✅ **Q-P8-3 Toll and parking per route** (`09` Q5):
-  - *Default:* yes. Each route may store a typical toll and parking amount. Quotes add them automatically as
-    "estimated, paid on actuals".
-- ✅ **Q-P8-4 Airport and railway transfers:**
-  - *Default:* priced by km like a one-way trip (with their own rates per category), plus a flat airport or railway
-    charge. No driver allowance.
-  - Alternative: one fixed price per transfer. That is the "special route fares" feature (Later).
-- ✅ **Q-P8-5 GST, when a company switches it on:**
-  - *Default:* fare lines are taxed (km, package, allowance, night, extra km/hour, airport/railway). Toll, parking and
-    state tax are not taxed (passed on at cost).
-  - Split: CGST + SGST; IGST can be chosen. No rate is built in.
-  - A CA must check this before going live.
-
-## Last session summary (2026-12-16, Phase 7: Fleet & drivers) — ✅ "PHASE 7 APPROVED"
-Commits: `4082e8d` (ADR-0016), `f9c94c2` (database + shared types), `a3fa84a` (fleet API), `0a98252` (drivers API),
-`436afbc` (dashboard, checklist, setting), `b999e84` (website), plus the demo data and docs commit.
-
-**What we built** (ADR-0016)
-1. **Database** (migration `20261216083321_fleet_drivers`):
-   - five company tables: `vehicle_categories`, `vehicles`, `vehicle_documents`, `drivers`, `driver_unavailability`;
-   - each with `tenant_id`, composite foreign keys, FORCE RLS and grants;
-   - registration and licence numbers normalised ("up 25 ab-1234" → `UP25AB1234`) and unique per company;
-   - leave = whole days; a trigger computes the period in the company's time zone, and an **exclusion constraint**
-     (`btree_gist`) refuses overlapping leave of the same driver, even when two people save at once;
-   - setting `customer_contact_for_driver` (Q-P7-5).
-2. **Fleet API:**
-   - categories, with **4 example categories** for an empty company (Q-P7-3);
-   - vehicles with status (ACTIVE / MAINTENANCE / INACTIVE) and the plan's **vehicle limit** (Q-P7-1);
-   - one document of each type per vehicle (RC, insurance, permit, fitness, PUC). A renewal keeps the old date in the
-     audit log (Q-P7-4);
-   - `GET /fleet/expiring` (expired first, then those expiring within 30 days; licences too with `driver.read`).
-3. **Drivers API:**
-   - drivers with the plan's **driver limit**;
-   - leave (an overlap answers 409 with the clashing dates);
-   - **optional login** through the staff invitation email (Q-P7-2): resend, remove. An INACTIVE or deleted driver is
-     logged out at once;
-   - driver area `GET /driver/me` and `GET /driver/trips` (empty until Phase 9).
-4. **Safety:**
-   - edits of vehicles and drivers carry a `version`: a stale save answers **409 STALE_UPDATE** instead of overwriting
-     someone else's change;
-   - driver audit entries name the changed fields only (no licence, address or phone values); leave reasons are
-     never logged.
-5. **Dashboard and checklist:**
-   - tiles for vehicles (used / limit, maintenance), drivers (used / limit, away today) and documents (expired /
-     expiring soon);
-   - the checklist steps categories, vehicles and drivers are real now.
-6. **Website:**
-   - `/manage/vehicles` (+ detail with documents), `/manage/categories`, `/manage/expiring`, `/manage/drivers`
-     (+ detail with leave and login);
-   - booking settings get the Q-P7-5 choice;
-   - **`/driver`**, a mobile-first driver area. Drivers land there after login.
-7. **Demo data:** `bareilly` gets 4 categories, 5 vehicles (one expired insurance, documents expiring soon) and
-   3 drivers (the "Demo Driver" login is linked, one licence expires soon, one leave entry). `demo2` gets 1 vehicle and
-   1 driver. Created once; changes made in the dashboard are kept.
-8. **Tests:**
-   - new suites `fleet-database`, `fleet` and `drivers`;
-   - the RLS matrix covers the 5 new tables;
-   - isolation T1/T3/T4/T19 for fleet and drivers, and T10 in part.
-9. **Docs:** ADR-0016, BUSINESS_QUESTIONS (Phase 7), LOCAL_SETUP_WINDOWS ("Updating to Phase 7", "Trying fleet and
-   drivers"), README, 04 (Phase 7 tables), 06 (as built), 07 §18, PHASE4_ISOLATION_PROOF (T1, T4, T10, T16, T19).
-
-**Verification (2026-12-16):**
-- `npm run check` → format ✅, lint ✅, typecheck ✅, build ✅ (34 pages), tests **671/671** ✅ (27 suites; 32 more
-  than Phase 6).
-- The first full run was stopped because the PC was low on memory. The second found one failing test: the demo
-  seed now creates a fleet, and `drivers.e2e-spec` removed only the demo drivers, so the demo vehicle documents showed
-  up in its expiry list. Fixed with one shared test helper, `removeDemoFleet` (`test/helpers/test-app.ts`), used by the
-  fleet, drivers and company suites. The third run passed completely.
-- Real run of the built API on the **test** database (separate port 4100):
-  - Bareilly owner: 5 demo vehicles (limit 5/25), UP25DM1001 documents (insurance expired, PUC expiring), expiry
-    list (4 items: 3 vehicle documents and 1 driver licence), 3 drivers (limit 3/40), 4 categories, dashboard tiles
-    (vehicles 5, 1 in maintenance; drivers 3; documents 1 expired, 3 expiring); adding and deleting a category
-    → 201/204; logout → 401.
-  - Demo driver login: `/driver/me` → "Demo Driver"; `/driver/trips` → empty list ("from Phase 9"); `/drivers` and
-    `/vehicles` → 403.
-  - demo2 owner: sees only its own UP25DM1001; Bareilly's vehicle id and its documents → 404. A Bareilly session
-    cookie on the demo2 host → 401.
-- The built website (`next start`, port 3100) served `/manage`, `/manage/categories`, `/manage/vehicles` (+ detail),
-  `/manage/expiring`, `/manage/drivers` (+ detail), `/manage/booking` and `/driver` → 200. Clicking through the
-  screens with data needs `npm run dev`, because only the development server forwards `/api` calls.
-- Smoke servers and files were removed afterwards.
+**Verification (2026-12-16)**
+- Passed during the session (run separately):
+  - pricing engine unit tests **44/44**: the 8 worked examples exactly, rule and edge cases, night/day counting, and
+    3 000 generated inputs for "lines = total" and snapshot repeatability. Engine line coverage **97.4%** (target 95%;
+    the rest are "can never happen" guards);
+  - database suites `pricing-database`, `rls` (now with the six new tables) and `fleet-database`: **42/42**;
+  - API suites `pricing` (examples through the API, snapshot never changes, permissions, `MODULE_NOT_IN_PLAN`,
+    isolation T1/T3/T4), `owner-company` (checklist now 10 steps) and `authorization`: **340/340**;
+  - in the stopped full check: format ✅, lint ✅, typecheck ✅, build ✅ (38 pages).
+- **Not yet run:** the whole suite together, including the demo-seed test in `database.e2e-spec` (demo prices) and
+  the route test for clearing an old empty-return value (added after the check was stopped). Expected total about
+  737 tests (671 + 66 new).
+- Still to do after the full run: the smoke test of the built API and website (as in Phase 7).
 
 ## Next step
-1. Owner: check the totals in `docs/PRICING_EXAMPLES.md`, answer Q-P8-6..9 (or "default"), then write
-   **"examples theek hain"**, or say which number is wrong.
-2. Claude: turn the confirmed examples into tests, then follow the Phase 8 commit order (ADR-0017 first).
-3. Owner: `git push origin main` when convenient (Claude does not push).
-4. Owner, optional: `npm run db:seed` on the dev database for the demo fleet (Claude runs it only when asked). It also
-   resets the demo logins' password, tagline and brand colour of the demo companies.
-5. Optional from the owner: the Bareilly client's real rate card, vehicle categories, name, logo and GST status.
+1. Owner: close other programs (browser tabs, VS Code extras) and write **"check chalao"**, so Claude runs the full
+   `npm run check` again. Or run it yourself in the VS Code terminal: `npm run services:start`, then `npm run check`.
+2. Claude: fix anything the full run finds, run the smoke test, update this file with the results.
+3. Owner: on your PC, `npm run db:migrate`, then `npm run db:seed` (demo fleet and demo prices), then try Phase 8 with
+   `docs/LOCAL_SETUP_WINDOWS.md`, "Trying prices and the fare calculator (Phase 8)".
+4. Owner: write **"PHASE 8 APPROVED"**, or say what to change.
+5. After approval: Claude presents the Phase 9 plan (bookings). It starts with worked examples of the **final fare of
+   outstation trips** (extra km, longer trips, nights), which the engine already proposes (ADR-0017 §7).
+6. Owner: `git push origin main` when convenient (Claude does not push).
 
 ## Open questions
-- **Q-P8-6..9:** waiting for the owner, together with the worked-example totals (`docs/PRICING_EXAMPLES.md` §6).
+- **Real rate card** of the Bareilly client (Q-P8-1 follow-up): when it arrives, the company enters it in *Prices* and
+  the worked examples and their tests are recalculated.
+- **Outstation final fare** (Phase 9 gate): fewer km than quoted are not refunded; a longer trip adds allowance days
+  (never fewer than quoted); nights stay as quoted unless staff correct them. To be confirmed with worked examples.
+- **GST:** a CA must verify rate, split and taxed lines before any company charges GST.
 - Real plan names and prices: owner decides later (change them in the panel).
-- `docs/09-RISKS-ASSUMPTIONS.md` §3 (Q1–Q12): still open, needed in later phases.
+- `docs/09-RISKS-ASSUMPTIONS.md` §3: still open items for later phases.
 - Audit-log retention: 3 years proposed, waiting for the owner's CA.
 - Production email provider: chosen only with owner approval (Phase 14).
 
@@ -298,6 +136,14 @@ Commits: `4082e8d` (ADR-0016), `f9c94c2` (database + shared types), `a3fa84a` (f
   changes made while testing on `bareilly`/`demo2` are undone; real companies are never seeded).
 - Phase 5: `npm run dev` starts three processes (api, worker, web). The worker runs from `apps/api/dist` and restarts
   when the API rebuilds. `NEXT_DIST_DIR=.next-smoke` lets a second web dev server run for checks.
+- Phase 8: the four version tables are SELECT/INSERT only for the app role. Tests and scripts that must remove prices
+  do it as the table owner (`removeDemoPricing` / `removeDemoFleet` in `test/helpers/test-app.ts`); pricing rules
+  point to categories, so prices must go before categories.
+- Phase 8: the migration's CHECKs on the empty-return pair use `CASE … COALESCE(…, false)`: a CHECK whose expression
+  is NULL passes in PostgreSQL. During development the not-yet-committed migration was removed once from the
+  **test** database only (taxi_test, its 6 new empty tables) and applied again; the dev database was never touched.
+- Phase 8: the fare calculator screen reads the pickup time as India time (+05:30). Companies in another time zone
+  would need a time-zone-aware form (not needed now).
 - npm 11 "allow-scripts" warnings for `argon2` / `@prisma/engines` are harmless: both work without their install scripts (argon2 ships prebuilt binaries; Prisma fetches its engine on first use). Checked on Windows; CI checks Linux.
 
 ## How to run the project
@@ -308,11 +154,12 @@ npm run doctor           # every line must say OK
 npm run db:migrate       # only after pulling new migrations
 npm run dev              # API + worker + website; stop with Ctrl + C
 ```
+Company dashboard menu since Phase 8: *Prices*, *Route table*, *GST settings*, *Fare calculator*.
 Open: http://localhost:3000 (website) · **http://admin.localhost:3000 (Super Admin panel)** ·
 **http://bareilly.localhost:3000/login (company dashboard; as `driver@demo-bareilly.test` → driver area)** · http://localhost:4000/api/v1/health · http://localhost:4000/api/docs (Swagger) · http://localhost:8025 (Mailpit inbox).
 Two demo companies (Phase 4): http://bareilly.localhost:4000/api/v1/tenant/public-profile · http://demo2.localhost:4000/api/v1/tenant/public-profile
 
-### Updating the dev database after new code (e.g. after Phase 7)
+### Updating the dev database after new code (e.g. after Phase 8)
 New phases add database migrations. Run this once after pulling new code, before `npm run dev`:
 ```powershell
 npm run services:start      # PostgreSQL must be running
@@ -323,6 +170,8 @@ npx prisma migrate status   # must now say "Database schema is up to date!"
 Then restart `npm run dev` (Ctrl + C, then `npm run dev`).
 - **Never** run `npx prisma migrate dev` or `npx prisma migrate reset` on the dev database. Prisma suggests
   `migrate dev`, but it can ask to reset (delete) the database.
+- The Phase 8 migration (`20261216143947_pricing`) only adds 6 new, empty tables. Nothing existing is changed or
+  deleted. Not yet applied on the owner's PC.
 - The Phase 7 migration (`20261216083321_fleet_drivers`) only adds data:
   - 5 new, empty tables;
   - one new setting column with a default value;
@@ -331,8 +180,9 @@ Then restart `npm run dev` (Ctrl + C, then `npm run dev`).
   Nothing existing is deleted or changed. It was applied on the owner's PC on 2026-12-16.
 - A login page showing "Something went wrong", with an API error such as `column … does not exist`, means a
   migration is missing. Run the steps above.
-- Demo fleet (optional): `npm run db:seed`.
+- Demo fleet and demo prices (optional): `npm run db:seed`.
   - It adds the demo vehicles and drivers only to a demo company that has no vehicle categories and no drivers yet.
+  - It adds the demo prices (placeholders) and demo routes only to a demo company that has no prices and no routes.
   - It deletes nothing.
   - It sets every demo login's password back to `DevOnly-Taxi-2026!`.
   - It puts the demo companies' tagline and brand colour back to the demo values.

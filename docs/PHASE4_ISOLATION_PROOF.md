@@ -26,10 +26,10 @@ npm run check   (format → lint → typecheck → build → all tests)
 
 | # | Attack | Result | Test (file › name) |
 |---|---|---|---|
-| T1 | A reads a B record by id | ✅ 404 (own record: 200). Phase 7: categories, vehicles, documents, drivers, leave | tenant-isolation › T1; fleet / drivers › T1 |
+| T1 | A reads a B record by id | ✅ 404 (own record: 200). Phase 7: categories, vehicles, documents, drivers, leave. Phase 8: pricing rules (and their versions), routes; A changing them by id → 404, B's rows unchanged | tenant-isolation › T1; fleet / drivers › T1; pricing › T1/T3/T4 |
 | T2 | A uses B ids as list filters (`?tenantId=`, `?userId=`) | ✅ only A's rows | tenant-isolation › T2 |
 | T3 | A revokes (deletes) a B session | ✅ 404; B's row unchanged in DB; B still logged in | tenant-isolation › T3/T5 |
-| T4 | A creates a row that points at a B row | ✅ refused by the database (composite FK; trigger cannot see B's session). Phase 7: vehicle with B's category, document for B's vehicle, leave for B's driver, driver linked to B's login | rls › T4; fleet-database › T4; fleet › T4 |
+| T4 | A creates a row that points at a B row | ✅ refused by the database (composite FK; trigger cannot see B's session). Phase 7: vehicle with B's category, document for B's vehicle, leave for B's driver, driver linked to B's login. Phase 8: a rule with B's category, a version for B's rule, a package for B's version (database); a rule or a quote with B's category → 400 (API) | rls › T4; fleet-database › T4; fleet › T4; pricing-database › T4; pricing › T1/T3/T4 |
 | T5 | A acts on B (revoke, logout with B's refresh cookie) | ✅ no effect; B's session keeps working | tenant-isolation › T3/T5, T5 |
 | T6 | A's login cookie on B's site (read + write) | ✅ 404; B unchanged; "Tenant mismatch" logged | tenant-isolation › T6 |
 | T7 | `tenantId` of B in the body / query | ✅ body → 400 (rejected), query → ignored; only A affected | tenant-isolation › T7 |

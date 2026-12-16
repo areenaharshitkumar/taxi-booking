@@ -153,10 +153,13 @@ export class RoutesService {
           bidirectional: input.bidirectional ?? before.bidirectional,
           emptyReturnMode:
             input.emptyReturnMode !== undefined ? input.emptyReturnMode : before.emptyReturnMode,
+          // A new mode without a value (e.g. back to NONE or the company rule) drops the old value.
           emptyReturnValue:
             input.emptyReturnValue !== undefined
               ? input.emptyReturnValue
-              : (before.emptyReturnValue?.toFixed(2) ?? null),
+              : input.emptyReturnMode !== undefined
+                ? null
+                : (before.emptyReturnValue?.toFixed(2) ?? null),
         };
         // The empty-return pair is checked as a whole (one of the two may come from the stored route).
         const issues = emptyReturnIssues(next.emptyReturnMode, next.emptyReturnValue);

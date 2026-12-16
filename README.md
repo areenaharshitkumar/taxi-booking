@@ -4,8 +4,9 @@ Multi-tenant taxi booking SaaS (working name). First customer: a taxi business i
 Requirements and architecture: see [`docs/`](docs/) (start with `docs/01-PRD.md` and `docs/08-ROADMAP.md`).
 Progress: [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
-> Status: **Phase 3 - database and authentication** (login, sessions, roles & permissions, Super Admin 2-step login).
-> No booking features yet.
+> Status: **Phase 8 - pricing engine** (prices per category and trip type, route table, GST settings, staff fare
+> calculator). Phases 1–7 are approved. Bookings come in Phase 9.
+> The demo prices are **placeholders, not real prices**.
 
 ---
 
@@ -50,7 +51,8 @@ You need Windows, the VS Code editor, and about 30 minutes the first time.
      and http://demo2.localhost:4000/api/v1/tenant/public-profile
    - **Super Admin panel (Phase 5): http://admin.localhost:3000** (`superadmin@taxiplatform.test`, 2-step login)
    - **Company dashboard (Phase 6): http://bareilly.localhost:3000/login** (`owner@demo-bareilly.test`; every demo
-     password is `DevOnly-Taxi-2026!`). Phase 7 adds vehicles, drivers and expiring documents there.
+     password is `DevOnly-Taxi-2026!`). Phase 7 adds vehicles, drivers and expiring documents there; Phase 8 adds
+     Prices, Route table, GST settings and the Fare calculator.
    - **Driver area (Phase 7):** the same login page with `driver@demo-bareilly.test` opens `/driver`
 
 **Already set up before Phase 4?** Run once: `npm run setup:env`, `npm run db:setup`, `npm run db:migrate`,
@@ -58,6 +60,8 @@ You need Windows, the VS Code editor, and about 30 minutes the first time.
 **Already set up before Phase 5?** Run once: `npm install`, `npm run db:migrate`, `npm run db:seed`.
 **Already set up before Phase 6?** Run once: `npm run db:migrate`, `npm run db:seed`.
 **Already set up before Phase 7?** Run once: `npm run db:migrate`, `npm run db:seed`.
+**Already set up before Phase 8?** Run once: `npm run db:migrate`, `npm run db:seed` (details:
+`docs/LOCAL_SETUP_WINDOWS.md`, "Updating an existing setup to Phase 8").
 
 ---
 

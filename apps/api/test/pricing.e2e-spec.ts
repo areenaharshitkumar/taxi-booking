@@ -141,12 +141,22 @@ describe('Pricing (Phase 8)', () => {
           emptyReturnValue: '50.00',
         }),
       );
+      // Switching the override back to the company rule drops the old % value.
+      const reset = data<RouteView>(
+        await owner
+          .patch(`/api/v1/routes/${route.id}`, { emptyReturnMode: null, version: edited.updatedAt })
+          .expect(200),
+      );
+      expect([reset.emptyReturnMode, reset.emptyReturnValue]).toEqual([null, null]);
       // A stale screen cannot overwrite the newer change.
       const stale = await owner
         .patch(`/api/v1/routes/${route.id}`, { distanceKm: '1', version: route.updatedAt })
         .expect(409);
       expect(errorOf(stale).code).toBe('STALE_UPDATE');
-      const audit = await ctx.db.auditLog.findFirstOrThrow({ where: { action: 'route.updated' } });
+      const audit = await ctx.db.auditLog.findFirstOrThrow({
+        where: { action: 'route.updated' },
+        orderBy: { createdAt: 'asc' },
+      });
       expect(audit.changes).toEqual(
         expect.objectContaining({ distanceKm: { from: '250.0', to: '252.5' } }),
       );

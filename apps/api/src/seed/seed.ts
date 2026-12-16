@@ -16,6 +16,7 @@ import {
   demoEmail,
   seedDemoData,
 } from './demo-data';
+import { DEMO_PRICING } from './demo-pricing';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
@@ -57,6 +58,7 @@ async function main(): Promise<void> {
     ...DEMO_TENANTS.flatMap((tenant) => [
       `Tenant "${tenant.displayName}"  slug: ${tenant.slug}  plan: ${tenant.plan}  dashboard: http://${tenant.slug}.${config.TENANT_BASE_DOMAIN}:3000/login`,
       `   demo fleet: ${DEMO_FLEET[tenant.slug].vehicles.length} vehicles, ${DEMO_FLEET[tenant.slug].drivers.length} drivers (created once; the "driver" login opens /driver)`,
+      `   demo prices: ${DEMO_PRICING[tenant.slug].categories.length} categories × ${DEMO_PRICING[tenant.slug].tripTypes.length} trip types, ${DEMO_PRICING[tenant.slug].routes.length} routes (PLACEHOLDER rates, not real prices; created once)`,
       ...DEMO_USERS.map(
         (user) => `   ${user.role.padEnd(14)} ${demoEmail(tenant.slug, user.local)}`,
       ),

@@ -663,11 +663,28 @@ erDiagram
 | Plans (Phase 5) | `subscription_plans`, `plan_modules` | No `tenant_id`, but **RLS**: a company sees only the plan it is on (custom plans stay private); the platform role manages them. |
 | Tenants | `tenants` | RLS on `id`: the app role reads **only its own** row; the platform role reads all. |
 | Platform about a tenant | `tenant_domains`, `tenant_feature_overrides`, `tenant_subscriptions`, `subscription_payments`, `tenant_module_overrides`, `tenant_limit_overrides`, `support_sessions`, `subscription_notices` | Yes. Tenants may only **read** their own rows; only the Super Admin (platform role) writes them. |
-| Tenant | all other tables (`tenant_settings`, users, roles, `role_permissions`, `user_roles`, `auth_tokens`; Phase 6: `customers`, `tenant_pages`, `tenant_payment_details`; Phase 7: `vehicle_categories`, `vehicles`, `vehicle_documents`, `drivers`, `driver_unavailability`; later pricing, routes, quotes, bookings, trips, payments, invoices, notifications, sequences, idempotency keys) | **Yes** |
+| Tenant | all other tables (`tenant_settings`, users, roles, `role_permissions`, `user_roles`, `auth_tokens`; Phase 6: `customers`, `tenant_pages`, `tenant_payment_details`; Phase 7: `vehicle_categories`, `vehicles`, `vehicle_documents`, `drivers`, `driver_unavailability`; Phase 8: `pricing_settings_versions`, `pricing_rules`, `pricing_rule_versions`, `local_packages`, `tax_config_versions`, `route_distances`; later quotes, bookings, trips, payments, invoices, notifications, sequences, idempotency keys) | **Yes** |
 | Mixed | `audit_logs`, `auth_sessions`, `refresh_tokens` | Yes. Tenant rows for the app role (current tenant only); rows with a null `tenant_id` (platform actions, Super Admin sessions) only for the platform role. `refresh_tokens.tenant_id` is copied from its session by a trigger. |
 
 Tenant lookup by host (`tenant_domains`) happens **before** a tenant is known. It uses the separate, read-only
 **platform database role** `taxi_platform` (ADR-0013), which can read tenants and domains but no tenant data.
+
+**Phase 8 table changes (ADR-0017):** pricing and the route table, with these differences from `05` §3.4:
+- **`pricing_settings_versions`** (new, immutable): the company-wide empty-return rule (`empty_return_mode`,
+  `empty_return_value`; Q-P8-2), `empty_return_night_charge` and `empty_return_toll` (Q-P8-7, Q-P8-8), the night
+  window as minutes of the day (`night_start_minute`, `night_end_minute`) and `extra_time_block_minutes` (Q-P8-9).
+  These were per rule version in `05`; the owner decided them per company;
+- `pricing_rules`: no `current_version_id`; the current version is the highest `version_no`;
+- `pricing_rule_versions` (immutable): `night_charge`, `transfer_charge` (one airport/railway charge per rule, as rules
+  are per trip type) and a `note`; no empty-return or night-window columns (company settings above);
+- `local_packages` (immutable, per version): package names unique inside a version, ignoring case;
+- `tax_config_versions` (immutable): no `gstin` (the company profile has it; GST can be switched on only with one),
+  `split_mode` CGST_SGST / IGST, `taxable_line_types text[]` limited by a CHECK, `ca_confirmed`, `note`;
+- `route_distances`: + `toll_estimate` (one direction), `parking_estimate` (per trip), `empty_return_mode` /
+  `empty_return_value` (route override). City names are kept as typed and compared ignoring case (expression index).
+
+The four version tables are **SELECT and INSERT only** for the app role: the database itself refuses to change or
+delete a saved version. Rules are switched off (`is_active`), routes hidden (`deleted_at`).
 
 **Phase 7 table changes (ADR-0016):** the five fleet tables as in `05` §3.3, with:
 - `vehicle_categories`: no image yet (Later); name unique per company ignoring case (expression index, deleted rows

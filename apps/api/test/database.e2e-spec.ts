@@ -391,11 +391,28 @@ describe('database', () => {
     ).toBe(2);
     expect(await ctx.db.driverUnavailability.count({ where: { tenantId: A } })).toBe(1);
 
+    // Phase 8: demo prices (placeholders) for the four categories × three trip types, and three demo routes.
+    expect(await ctx.db.pricingRule.count({ where: { tenantId: A } })).toBe(12);
+    expect(await ctx.db.localPackage.count({ where: { tenantId: A } })).toBe(4);
+    expect(await ctx.db.routeDistance.count({ where: { tenantId: A } })).toBe(3);
+    expect(await ctx.db.pricingRule.count({ where: { tenantId: B } })).toBe(1);
+    const sedanOneWay = await ctx.db.pricingRuleVersion.findFirstOrThrow({
+      where: { tenantId: A, rule: { tripType: 'ONE_WAY', category: { name: 'Sedan' } } },
+    });
+    expect([sedanOneWay.perKmRate.toFixed(2), sedanOneWay.note]).toEqual([
+      '12.00',
+      'Demo rates: placeholders, not real prices',
+    ]);
+    // GST stays off: no GST version is created.
+    expect(await ctx.db.taxConfigVersion.count()).toBe(0);
+
     // Running the seed again keeps what the company changed, and adds nothing twice.
     await ctx.db.vehicle.updateMany({ where: { tenantId: A }, data: { colour: 'Red' } });
     ctx.seed = await seedDemoData(ctx.db, 'not-a-real-hash', 'localhost');
     expect(await ctx.db.vehicle.count({ where: { tenantId: A } })).toBe(5);
     expect(await ctx.db.vehicle.count({ where: { tenantId: A, colour: 'Red' } })).toBe(5);
     expect(await ctx.db.driverUnavailability.count({ where: { tenantId: A } })).toBe(1);
+    expect(await ctx.db.pricingRule.count({ where: { tenantId: A } })).toBe(12);
+    expect(await ctx.db.routeDistance.count({ where: { tenantId: A } })).toBe(3);
   });
 });
