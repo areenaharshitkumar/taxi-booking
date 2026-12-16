@@ -181,9 +181,34 @@ defaults below stand as built:
   - The setting is saved in Phase 7 and used for trips in Phase 9.
 
 ## Phase 8 (Pricing) — 2026-12-16
-Plan presented to the owner after "PHASE 7 APPROVED" (plan: `docs/PROGRESS.md`, "Phase 8 plan"). Open, each with a
-suggested default:
-- 🟡 **Q-P8-1 Rate card** (`09` Q4):
+Plan presented to the owner after "PHASE 7 APPROVED" (plan: `docs/PROGRESS.md`, "Phase 8 plan").
+
+**Owner answers (2026-12-16, with "OK, Phase 8 shuru karo"):**
+- ✅ **Q-P8-1** The rates below are demo placeholders only, not real. The real rate card comes from the Bareilly client.
+  **Every rate (per km, local package, driver allowance, night charge, and the rest) is editable per company.**
+- ✅ **Q-P8-2** Default "full return" is fine, but it must be a **company-level setting**, and it can be **changed for
+  any single route** (a route override wins over the company setting).
+- ✅ **Q-P8-3** Default accepted (toll and parking estimates per route).
+- ✅ **Q-P8-4** Default accepted (airport/railway priced by km like one-way, plus a flat charge, no driver allowance).
+- ✅ **Q-P8-5** Default accepted, and **both the GST rate and which lines are taxed are configurable** by the company.
+  The docs and the GST screen must say clearly that a CA has to verify the setup.
+- ✅ Owner rules repeated: all money in Decimal; a confirmed booking's fare snapshot never changes.
+- Gate: the 5 worked examples (`docs/PRICING_EXAMPLES.md`) are shown to the owner first; engine code only after
+  "examples theek hain".
+
+**New questions raised by the worked examples** (each with a suggested default; details in
+`docs/PRICING_EXAMPLES.md` §6):
+- 🟡 **Q-P8-6 One-way overnight trip, driver allowance:** *Default:* calendar days (21:00 → 03:00 = 2 days), as in
+  B 11a. Alternative: a one-way trip counts 1 day unless it takes more than 24 hours.
+- 🟡 **Q-P8-7 Night charge for the empty drive back** of a one-way trip: *Default:* no, only driving with the customer
+  counts. Alternative: the empty drive back counts too.
+- 🟡 **Q-P8-8 Toll for a one-way trip:** *Default:* one direction only (the customer's journey); a round trip pays
+  both directions. Alternative: with "full return", the customer also pays the toll for the empty drive back.
+- 🟡 **Q-P8-9 Extra time:** *Default:* rounded up to the next 30 minutes; extra km charged exactly. Alternatives:
+  exact minutes, or full hours.
+
+Original questions as asked (kept for the record):
+- ✅ **Q-P8-1 Rate card** (`09` Q4):
   - Does the Bareilly client have a rate card?
   - *Default:* placeholder demo rates. Each company changes them in its pricing screen.
   - ⚠️ **These rates are demo placeholders only, not real prices.** The real rate card will come from the Bareilly
@@ -198,22 +223,22 @@ suggested default:
     | Tempo Traveller | ₹24 | ₹400 | ₹350 | ₹250 | ₹4,800 |
 
   - The extra km rate is the same as the per-km rate.
-- 🟡 **Q-P8-2 One-way trip, empty return:**
+- ✅ **Q-P8-2 One-way trip, empty return:**
   - *Default:* "full return" (the empty drive back is charged at the same km).
-  - Alternatives per category: none, fixed km, or a % of the distance.
-- 🟡 **Q-P8-3 Toll and parking per route** (`09` Q5):
+  - Alternatives per category: none, fixed km, or a % of the distance. (Owner's answer: company-level setting plus a
+    per-route override, see above.)
+- ✅ **Q-P8-3 Toll and parking per route** (`09` Q5):
   - *Default:* yes. Each route may store a typical toll and parking amount. Quotes add them automatically as
     "estimated, paid on actuals".
-- 🟡 **Q-P8-4 Airport and railway transfers:**
+- ✅ **Q-P8-4 Airport and railway transfers:**
   - *Default:* priced by km like a one-way trip (with their own rates per category), plus a flat airport or railway
     charge. No driver allowance.
   - Alternative: one fixed price per transfer. That is the "special route fares" feature (Later).
-- 🟡 **Q-P8-5 GST, when a company switches it on:**
+- ✅ **Q-P8-5 GST, when a company switches it on:**
   - *Default:* fare lines are taxed (km, package, allowance, night, extra km/hour, airport/railway). Toll, parking and
     state tax are not taxed (passed on at cost).
   - Split: CGST + SGST; IGST can be chosen. No rate is built in.
   - A CA must check this before going live.
-- Gate: the 5 worked examples (`docs/PRICING_EXAMPLES.md`) must be confirmed by the owner before engine code.
 
 ## Platform name ideas (for owner to choose later)
 Working name stays "TaxiPlatform". Ideas below are original suggestions only — owner must check trademark (ipindia.gov.in) and domain availability before choosing:
