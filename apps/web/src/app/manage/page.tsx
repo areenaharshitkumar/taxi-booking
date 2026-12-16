@@ -22,6 +22,8 @@ const STEP_LINKS: Partial<Record<ChecklistStepKey, string>> = {
   categories: '/manage/categories',
   vehicles: '/manage/vehicles',
   drivers: '/manage/drivers',
+  pricing: '/manage/pricing',
+  routes: '/manage/routes',
 };
 
 function Tile({ title, children }: { title: string; children: React.ReactNode }) {

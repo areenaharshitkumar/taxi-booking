@@ -29,15 +29,21 @@ export function formatDateTime(iso: string | null | undefined): string {
 }
 
 /**
- * "1999.00" → "₹1,999.00". The amount stays a string from the API (never parsed into a float);
- * only the integer part gets Indian digit grouping.
+ * "1999.00" → "₹1,999.00", "-0.40" → "−₹0.40". The amount stays a string from the API (never parsed into a
+ * float); only the integer part gets Indian digit grouping.
  */
 export function formatMoney(amount: string): string {
-  const [whole = '0', fraction = '00'] = amount.split('.');
+  const negative = amount.startsWith('-');
+  const [whole = '0', fraction = '00'] = (negative ? amount.slice(1) : amount).split('.');
   const last3 = whole.slice(-3);
   const rest = whole.slice(0, -3);
   const grouped = rest ? `${rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',')},${last3}` : last3;
-  return `₹${grouped}.${fraction.padEnd(2, '0')}`;
+  return `${negative ? '−' : ''}₹${grouped}.${fraction.padEnd(2, '0')}`;
+}
+
+/** "250.0" → "250 km", "250.5" → "250.5 km". */
+export function formatKm(km: string): string {
+  return `${km.endsWith('.0') ? km.slice(0, -2) : km} km`;
 }
 
 /** Today's date in India as "YYYY-MM-DD". */
