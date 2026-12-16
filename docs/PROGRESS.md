@@ -24,8 +24,8 @@ Plan accepted by the owner ("OK, Phase 6 shuru karo"):
 - Q-P6-4 with additions: **Owner-only** payment details, every change in the audit log, and the Owner chooses
   "UPI only" or "UPI + bank".
 - Q-P6-5 with an addition: show the number or **only a call button**, chosen per company.
-- Q-P6-1..3 were left as the placeholder text, so the **defaults** were used and are marked 🟡 in BUSINESS_QUESTIONS
-  (please confirm).
+- Q-P6-1..3 were left as the placeholder text, so the **defaults** were used; the owner confirmed them on 2026-12-16
+  ("default theek hai").
 
 Commits: `cb40316` (ADR-0015), `acc8670` (database + shared + settings), `ff88f17` (API: company, staff, roles,
 customers), `d13ab12` (website), plus the docs commit.
@@ -86,8 +86,7 @@ then `npm run dev`).
 ## Next step
 1. Owner: restart `npm run dev`, then try the company dashboard: `docs/LOCAL_SETUP_WINDOWS.md` §8 "Trying the company
    dashboard" (http://bareilly.localhost:3000/login).
-2. Owner: confirm Q-P6-1..3 (defaults used) and, if available, the Bareilly client's real name, logo and GST status
-   (09 Q2).
+2. Owner: if available, the Bareilly client's real name, logo and GST status (09 Q2). (Q-P6-1..3 confirmed 2026-12-16.)
 3. Owner: `git push origin main`, then check the 3 CI jobs on GitHub → Actions.
 4. After "PHASE 6 APPROVED": **Phase 7: Fleet & drivers** (plan first).
 

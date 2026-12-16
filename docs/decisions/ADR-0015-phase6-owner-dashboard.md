@@ -25,7 +25,7 @@ The owner's answers (2026-12-15) are listed below.
 | Q-P6-4 | Default, plus three conditions: **only the Owner** may change payment details; **every change is in the audit log**; the Owner chooses what customers see (**UPI only** or **UPI + bank details**). |
 | Q-P6-5 | Default, plus a per-company choice: **show the number** or **only a call button**. |
 
-The answers for Q-P6-1, Q-P6-2 and Q-P6-3 were left as the template placeholder. The message said "OK, Phase 6 shuru karo", which the plan defined as accepting the defaults. These three are therefore marked 🟡 in BUSINESS_QUESTIONS until the owner confirms them.
+The answers for Q-P6-1, Q-P6-2 and Q-P6-3 were left as the template placeholder. The message said "OK, Phase 6 shuru karo", which the plan defined as accepting the defaults. The owner confirmed all three defaults on 2026-12-16 ("Q-P6-1, Q-P6-2, Q-P6-3: default theek hai").
 
 ## Decisions
 

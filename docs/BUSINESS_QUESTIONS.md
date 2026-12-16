@@ -128,14 +128,14 @@ Decided by the owner ("OK, Phase 5 shuru karo", see ADR-0014):
 
 ## Phase 6 (Taxi Owner dashboard) — 2026-12-15
 Decided by the owner ("OK, Phase 6 shuru karo", see ADR-0015):
-- 🟡 **Q-P6-1 Who counts towards the staff limit:** Manager, Booking staff and Accountant, invited or active. Owner,
-  drivers (own limit in Phase 7), customers and deactivated staff do not count. *Default; the owner left this answer as
-  the placeholder, so it is taken as "default" — please confirm.*
+- ✅ **Q-P6-1 Who counts towards the staff limit:** Manager, Booking staff and Accountant, invited or active. Owner,
+  drivers (own limit in Phase 7), customers and deactivated staff do not count. *Default, confirmed by the owner
+  ("default theek hai", 2026-12-16).*
 - 🟡 **Q-P6-2 Permissions:** the Owner switches permissions on/off for the three staff roles (Manager, Booking staff,
-  Accountant), never beyond the plan. Brand-new custom roles: Later. *Default; please confirm (placeholder left).*
+  Accountant), never beyond the plan. Brand-new custom roles: Later. *Default, confirmed (2026-12-16).*
 - 🟡 **Q-P6-3 Policy pages:** original plain-English templates (Terms, Privacy, Cancellation, About), marked
   "Template — get lawyer review before going live" until the Owner marks them reviewed. Hindi later. Not legal advice.
-  *Default; please confirm (placeholder left).*
+  *Default, confirmed (2026-12-16).*
 - ✅ **Q-P6-4 Payment details:** text now — UPI ID, account holder name, account number, IFSC, bank name. Owner
   additions (2026-12-15):
   - **only the Owner** can change them (not Manager/staff, not the Super Admin support session);
