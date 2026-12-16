@@ -1,8 +1,9 @@
 # Pricing worked examples (Phase 8, Step 0)
 
-**Status:** ⏳ waiting for the owner's confirmation ("examples theek hain"). No pricing engine code is written
-until the owner confirms these totals. Once confirmed, every example and variant below becomes an automated test of
-the pricing engine, with exactly these numbers.
+**Status:** ✅ **provisionally approved** by the owner (2026-12-16: "OK, ye examples provisional approve hain").
+Every example and variant below is an automated test of the pricing engine, with exactly these numbers
+(`apps/api/src/pricing/engine/examples.spec.ts`). **Provisional:** the rates are demo values. When the real rate card
+arrives from the Bareilly client, these examples and their tests are verified again.
 
 > ⚠️ **Demo numbers only.** The rates, distances, tolls and parking amounts below are **placeholders, not real
 > prices or real road data**. The real rate card will come from the Bareilly client (Q-P8-1). Every rate is editable
@@ -259,8 +260,10 @@ Check: 2,200.00 + 288.00 + 180.00 + 60.00 + 66.70 + 66.70 − 0.40 = 2,861.00. T
 | 5 | Local 8 h / 80 km + 24 km and 1 h 20 min extra | Sedan | ₹2,200 | ₹440 | ₹2,728 |
 | 5b | Same, GST on (example 5%) | Sedan | ₹2,310 | ₹462 | ₹2,861 |
 
-## 6. Questions these examples raise (owner to answer; suggested defaults)
-See `docs/BUSINESS_QUESTIONS.md`, "Phase 8".
+## 6. Questions these examples raised (answered 2026-12-16)
+Owner's answer: all four defaults, and Q-P8-7 and Q-P8-8 are **configurable per company** (company pricing settings,
+ADR-0017 §3). Q-P8-9 is a company setting too, with 30 minutes as the default. See `docs/BUSINESS_QUESTIONS.md`,
+"Phase 8".
 - **Q-P8-6 One-way overnight trip, driver allowance** (Example 3):
   - *Default:* calendar days, as already decided in Phase 1. A trip that starts at 21:00 and arrives at 03:00 counts
     **2 days** of allowance.

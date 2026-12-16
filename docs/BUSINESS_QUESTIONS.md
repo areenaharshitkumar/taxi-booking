@@ -196,16 +196,21 @@ Plan presented to the owner after "PHASE 7 APPROVED" (plan: `docs/PROGRESS.md`, 
 - Gate: the 5 worked examples (`docs/PRICING_EXAMPLES.md`) are shown to the owner first; engine code only after
   "examples theek hain".
 
-**New questions raised by the worked examples** (each with a suggested default; details in
-`docs/PRICING_EXAMPLES.md` §6):
-- 🟡 **Q-P8-6 One-way overnight trip, driver allowance:** *Default:* calendar days (21:00 → 03:00 = 2 days), as in
-  B 11a. Alternative: a one-way trip counts 1 day unless it takes more than 24 hours.
-- 🟡 **Q-P8-7 Night charge for the empty drive back** of a one-way trip: *Default:* no, only driving with the customer
-  counts. Alternative: the empty drive back counts too.
-- 🟡 **Q-P8-8 Toll for a one-way trip:** *Default:* one direction only (the customer's journey); a round trip pays
-  both directions. Alternative: with "full return", the customer also pays the toll for the empty drive back.
-- 🟡 **Q-P8-9 Extra time:** *Default:* rounded up to the next 30 minutes; extra km charged exactly. Alternatives:
-  exact minutes, or full hours.
+**Questions raised by the worked examples** (`docs/PRICING_EXAMPLES.md` §6). Owner's answer (2026-12-16): "Q-P8-6
+se Q-P8-9: default, lekin Q-P8-7 aur Q-P8-8 company ke liye configurable rakho":
+- ✅ **Q-P8-6 One-way overnight trip, driver allowance:** default. Calendar days (21:00 → 03:00 = 2 days), as in
+  B 11a.
+- ✅ **Q-P8-7 Night charge for the empty drive back** of a one-way trip: default **no**, and **configurable per
+  company** (company pricing setting).
+- ✅ **Q-P8-8 Toll for the empty drive back** of a one-way trip: default **no** (the customer pays one direction; a
+  round trip pays both), and **configurable per company** (company pricing setting).
+- ✅ **Q-P8-9 Extra time:** default. Rounded up to the next 30 minutes; extra km charged exactly. (Built as a company
+  setting with 30 minutes as the default, so it is easy to change.)
+
+**Worked examples: ✅ provisionally approved** (2026-12-16, "OK, ye examples provisional approve hain"). The rates are
+demo values. When the real rate card arrives from the client, the examples and their tests are verified again. The
+owner asked that rates and these rules stay easy to change, and that a confirmed booking's fare snapshot never
+changes (ADR-0017 §3, §8).
 
 Original questions as asked (kept for the record):
 - ✅ **Q-P8-1 Rate card** (`09` Q4):
