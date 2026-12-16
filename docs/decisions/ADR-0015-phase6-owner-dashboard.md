@@ -1,6 +1,6 @@
 # ADR-0015: Phase 6 implementation choices (Taxi Owner dashboard)
 
-- **Status:** Proposed (owner: "OK, Phase 6 shuru karo", 2026-12-15)
+- **Status:** Accepted ("PHASE 6 APPROVED", 2026-12-16; plan OK: "OK, Phase 6 shuru karo", 2026-12-15)
 - **Date:** 2026-12-15
 - **Builds on:** ADR-0006 (auth), ADR-0010 (Lean MVP), ADR-0013 (tenant isolation), ADR-0014 (plans, support sessions)
 - **Requirements:** SRS FR-OWN-01…07, FR-AUTH-08, FR-AUTH-11; `06` §11.5; `07` §8 (uploads), §17 T16

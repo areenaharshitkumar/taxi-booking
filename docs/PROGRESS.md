@@ -8,7 +8,7 @@
 | 3 | Database & Authentication | ✅ DONE (428 tests) | ✅ "PHASE 3 APPROVED" — 2026-12-12 |
 | 4 | Multi-Tenant Foundation | ✅ DONE (509 tests, isolation proof) | ✅ "PHASE 4 APPROVED" — 2026-12-13 |
 | 5 | Super Admin | ✅ DONE (578 tests, admin panel) | ✅ "PHASE 5 APPROVED" — 2026-12-14 |
-| 6 | Taxi Owner Dashboard | ✅ DONE (639 tests; waiting for owner review) | — |
+| 6 | Taxi Owner Dashboard | ✅ DONE (639 tests, company dashboard) | ✅ "PHASE 6 APPROVED" — 2026-12-16 |
 | 7 | Fleet & Driver Management | NOT STARTED | — |
 | 8 | Pricing Engine | NOT STARTED | — |
 | 9 | Booking System | NOT STARTED | — |
@@ -19,7 +19,7 @@
 | 14 | Production Deployment | NOT STARTED | — |
 | 15 | Flutter Mobile Apps | NOT STARTED | — |
 
-## Last session summary (2026-12-15, Phase 6: Taxi Owner dashboard) — waiting for owner review
+## Last session summary (2026-12-15, Phase 6: Taxi Owner dashboard) — approved ("PHASE 6 APPROVED", 2026-12-16)
 Plan accepted by the owner ("OK, Phase 6 shuru karo"):
 - Q-P6-4 with additions: **Owner-only** payment details, every change in the audit log, and the Owner chooses
   "UPI only" or "UPI + bank".
@@ -84,11 +84,9 @@ The `npm run dev` that is running still has the **old API code** (new routes ans
 then `npm run dev`).
 
 ## Next step
-1. Owner: restart `npm run dev`, then try the company dashboard: `docs/LOCAL_SETUP_WINDOWS.md` §8 "Trying the company
-   dashboard" (http://bareilly.localhost:3000/login).
-2. Owner: if available, the Bareilly client's real name, logo and GST status (09 Q2). (Q-P6-1..3 confirmed 2026-12-16.)
-3. Owner: `git push origin main`, then check the 3 CI jobs on GitHub → Actions.
-4. After "PHASE 6 APPROVED": **Phase 7: Fleet & drivers** (plan first).
+1. Done by the owner: dashboard tried, 9 commits pushed (`origin/main` = `4863238`), "PHASE 6 APPROVED" (2026-12-16).
+2. Owner: if available, the Bareilly client's real name, logo and GST status (09 Q2).
+3. **Phase 7: Fleet & drivers**: plan presented to the owner (2026-12-16); coding starts after the owner's OK.
 
 ## Open questions
 - Real plan names and prices: owner decides later (change them in the panel).
