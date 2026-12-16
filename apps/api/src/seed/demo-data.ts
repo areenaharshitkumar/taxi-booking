@@ -1,4 +1,12 @@
-import { MODULES, type ModuleKey, type SystemRoleKey } from '@taxi/shared';
+import {
+  EXAMPLE_VEHICLE_CATEGORIES,
+  type FuelType,
+  MODULES,
+  type ModuleKey,
+  type SystemRoleKey,
+  type VehicleDocType,
+  type VehicleStatus,
+} from '@taxi/shared';
 import { ensureSystemRoles } from '../auth/roles.service';
 import { addDays, todayIn, toDbDate } from '../common/dates';
 import type { Db } from '../prisma/prisma.service';
@@ -99,6 +107,228 @@ export const DEMO_PHONE_CUSTOMERS = [
   { name: 'Demo Phone Customer One', mobile: '+917000000001', email: null },
   { name: 'Demo Phone Customer Two', mobile: '+917000000002', email: 'phone.two@example.test' },
 ] as const;
+
+/**
+ * FAKE demo fleet per company (Phase 7, ADR-0016). Registration and licence numbers are made up ("UP25" is
+ * only the look of a Bareilly number). Expiry dates are relative to the day the seed runs, so the dashboard
+ * shows expired and soon-expiring documents. Created once: later changes in the dashboard are kept.
+ */
+interface DemoVehicle {
+  registrationNo: string;
+  category: string;
+  makeModel: string;
+  seats: number;
+  fuelType: FuelType;
+  colour: string;
+  status: VehicleStatus;
+  /** Document type → days from today until it expires. */
+  documents: Partial<Record<VehicleDocType, number>>;
+}
+
+interface DemoDriver {
+  name: string;
+  mobile: string;
+  licenceNo: string;
+  /** Days from today until the licence expires. */
+  licenceDays: number;
+  /** Linked to the demo "driver" login of the company. */
+  withLogin: boolean;
+  /** Leave: [first day, last day] in days from today. */
+  leave?: [number, number];
+}
+
+export const DEMO_FLEET: Record<
+  DemoTenantSlug,
+  { categories: readonly string[]; vehicles: DemoVehicle[]; drivers: DemoDriver[] }
+> = {
+  bareilly: {
+    categories: EXAMPLE_VEHICLE_CATEGORIES.map((category) => category.name),
+    vehicles: [
+      {
+        registrationNo: 'UP25DM1001',
+        category: 'Sedan',
+        makeModel: 'Maruti Dzire',
+        seats: 4,
+        fuelType: 'CNG',
+        colour: 'White',
+        status: 'ACTIVE',
+        documents: { RC: 1200, INSURANCE: -5, PUC: 10, PERMIT: 300, FITNESS: 400 },
+      },
+      {
+        registrationNo: 'UP25DM1002',
+        category: 'Sedan',
+        makeModel: 'Hyundai Aura',
+        seats: 4,
+        fuelType: 'PETROL',
+        colour: 'Silver',
+        status: 'ACTIVE',
+        documents: { RC: 1500, INSURANCE: 200 },
+      },
+      {
+        registrationNo: 'UP25DM2001',
+        category: 'SUV',
+        makeModel: 'Mahindra Scorpio',
+        seats: 6,
+        fuelType: 'DIESEL',
+        colour: 'Black',
+        status: 'ACTIVE',
+        documents: { PERMIT: 20 },
+      },
+      {
+        registrationNo: 'UP25DM3001',
+        category: 'Innova',
+        makeModel: 'Toyota Innova Crysta',
+        seats: 7,
+        fuelType: 'DIESEL',
+        colour: 'White',
+        status: 'MAINTENANCE',
+        documents: {},
+      },
+      {
+        registrationNo: 'UP25DM4001',
+        category: 'Tempo Traveller',
+        makeModel: 'Force Traveller',
+        seats: 12,
+        fuelType: 'DIESEL',
+        colour: 'White',
+        status: 'ACTIVE',
+        documents: { FITNESS: 90 },
+      },
+    ],
+    drivers: [
+      {
+        name: 'Demo Driver',
+        mobile: '+917000000011',
+        licenceNo: 'DEMO00000000011',
+        licenceDays: 900,
+        withLogin: true,
+      },
+      {
+        name: 'Demo Driver Two',
+        mobile: '+917000000012',
+        licenceNo: 'DEMO00000000012',
+        licenceDays: 15,
+        withLogin: false,
+        leave: [7, 9],
+      },
+      {
+        name: 'Demo Driver Three',
+        mobile: '+917000000013',
+        licenceNo: 'DEMO00000000013',
+        licenceDays: 600,
+        withLogin: false,
+      },
+    ],
+  },
+  demo2: {
+    categories: ['Sedan'],
+    vehicles: [
+      {
+        // The same number as in "bareilly" on purpose: numbers are unique per company only (T19).
+        registrationNo: 'UP25DM1001',
+        category: 'Sedan',
+        makeModel: 'Maruti Dzire',
+        seats: 4,
+        fuelType: 'CNG',
+        colour: 'Blue',
+        status: 'ACTIVE',
+        documents: { INSURANCE: 25 },
+      },
+    ],
+    drivers: [
+      {
+        name: 'Second Demo Driver',
+        mobile: '+917000000021',
+        licenceNo: 'DEMO00000000021',
+        licenceDays: 700,
+        withLogin: true,
+        leave: [3, 4],
+      },
+    ],
+  },
+};
+
+/** Creates the demo fleet of one company, once (a company that already has categories or drivers is left alone). */
+async function seedDemoFleet(
+  db: Db,
+  tenantId: string,
+  slug: DemoTenantSlug,
+  driverLoginId: string,
+  today: string,
+): Promise<void> {
+  const [categories, drivers] = await Promise.all([
+    db.vehicleCategory.count({ where: { tenantId } }),
+    db.driver.count({ where: { tenantId } }),
+  ]);
+  if (categories > 0 || drivers > 0) return;
+  const fleet = DEMO_FLEET[slug];
+  const categoryIds = new Map<string, string>();
+  for (const [index, name] of fleet.categories.entries()) {
+    const example = EXAMPLE_VEHICLE_CATEGORIES.find((c) => c.name === name)!;
+    const row = await db.vehicleCategory.create({
+      data: {
+        tenantId,
+        name,
+        seats: example.seats,
+        isAc: example.isAc,
+        description: example.description,
+        sortOrder: (index + 1) * 10,
+      },
+      select: { id: true },
+    });
+    categoryIds.set(name, row.id);
+  }
+  for (const vehicle of fleet.vehicles) {
+    const row = await db.vehicle.create({
+      data: {
+        tenantId,
+        vehicleCategoryId: categoryIds.get(vehicle.category)!,
+        registrationNo: vehicle.registrationNo,
+        makeModel: vehicle.makeModel,
+        seatingCapacity: vehicle.seats,
+        fuelType: vehicle.fuelType,
+        colour: vehicle.colour,
+        status: vehicle.status,
+      },
+      select: { id: true },
+    });
+    for (const [docType, days] of Object.entries(vehicle.documents)) {
+      await db.vehicleDocument.create({
+        data: {
+          tenantId,
+          vehicleId: row.id,
+          docType: docType as VehicleDocType,
+          expiryDate: toDbDate(addDays(today, days)),
+        },
+      });
+    }
+  }
+  for (const driver of fleet.drivers) {
+    const row = await db.driver.create({
+      data: {
+        tenantId,
+        userId: driver.withLogin ? driverLoginId : null,
+        name: driver.name,
+        mobile: driver.mobile,
+        licenceNo: driver.licenceNo,
+        licenceExpiry: toDbDate(addDays(today, driver.licenceDays)),
+        joiningDate: toDbDate(addDays(today, -365)),
+      },
+      select: { id: true },
+    });
+    if (driver.leave) {
+      await db.driverUnavailability.create({
+        data: {
+          tenantId,
+          driverId: row.id,
+          startsOn: toDbDate(addDays(today, driver.leave[0])),
+          endsOn: toDbDate(addDays(today, driver.leave[1])),
+          reason: 'Demo leave',
+        },
+      });
+    }
+  }
+}
 
 export function demoEmail(slug: DemoTenantSlug, local: string): string {
   const tenant = DEMO_TENANTS.find((t) => t.slug === slug)!;
@@ -243,6 +473,7 @@ export async function seedDemoData(
       });
       if (!exists) await db.customer.create({ data: { tenantId: tenant.id, ...phoneCustomer } });
     }
+    await seedDemoFleet(db, tenant.id, demo.slug, users.driver, today);
     tenants[demo.slug] = { id: tenant.id, host, users };
   }
   return { superAdminId: admin.id, plans, tenants };

@@ -10,6 +10,7 @@ import {
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createPrismaClient } from '../src/prisma/prisma.service';
 import { asTenant } from './helpers/db-roles';
+import { seedDemoData } from '../src/seed/demo-data';
 import { createTestApp, type TestContext } from './helpers/test-app';
 
 /**
@@ -359,5 +360,42 @@ describe('database', () => {
       reminderDays: [7, 1],
       defaultGraceDays: 7,
     });
+  });
+
+  it('the demo seed gives each company a fake fleet within its plan, once; later changes are kept (Phase 7)', async () => {
+    const A = ctx.seed.tenants.bareilly.id;
+    const B = ctx.seed.tenants.demo2.id;
+    expect(await ctx.db.vehicleCategory.count({ where: { tenantId: A } })).toBe(4);
+    expect(await ctx.db.vehicle.count({ where: { tenantId: A } })).toBe(5);
+    expect(await ctx.db.driver.count({ where: { tenantId: A } })).toBe(3);
+    // demo2 is on "Lite" (2 vehicles, 3 drivers): the demo fleet fits.
+    expect(await ctx.db.vehicle.count({ where: { tenantId: B } })).toBe(1);
+    expect(await ctx.db.driver.count({ where: { tenantId: B } })).toBe(1);
+    // The same registration number in both companies (T19).
+    const plates = await ctx.db.vehicle.findMany({
+      where: { registrationNo: 'UP25DM1001' },
+      select: { tenantId: true },
+    });
+    expect(new Set(plates.map((p) => p.tenantId))).toEqual(new Set([A, B]));
+    // Each company's demo "driver" login is linked to a driver record of that company.
+    for (const [tenantId, login] of [
+      [A, ctx.seed.tenants.bareilly.users.driver],
+      [B, ctx.seed.tenants.demo2.users.driver],
+    ] as const) {
+      const linked = await ctx.db.driver.findFirstOrThrow({ where: { userId: login } });
+      expect(linked.tenantId).toBe(tenantId);
+    }
+    // Something to see on the dashboard: an expired insurance and a leave entry.
+    expect(
+      await ctx.db.vehicleDocument.count({ where: { tenantId: A, docType: 'INSURANCE' } }),
+    ).toBe(2);
+    expect(await ctx.db.driverUnavailability.count({ where: { tenantId: A } })).toBe(1);
+
+    // Running the seed again keeps what the company changed, and adds nothing twice.
+    await ctx.db.vehicle.updateMany({ where: { tenantId: A }, data: { colour: 'Red' } });
+    ctx.seed = await seedDemoData(ctx.db, 'not-a-real-hash', 'localhost');
+    expect(await ctx.db.vehicle.count({ where: { tenantId: A } })).toBe(5);
+    expect(await ctx.db.vehicle.count({ where: { tenantId: A, colour: 'Red' } })).toBe(5);
+    expect(await ctx.db.driverUnavailability.count({ where: { tenantId: A } })).toBe(1);
   });
 });

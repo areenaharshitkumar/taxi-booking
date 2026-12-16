@@ -14,6 +14,7 @@ import {
   clearRateLimits,
   createTestApp,
   loginAs,
+  removeDemoFleet,
   resetData,
   type TestContext,
 } from './helpers/test-app';
@@ -368,11 +369,7 @@ describe('Company back office (Phase 6)', () => {
   describe('setup checklist and dashboard (FR-OWN-07)', () => {
     it('steps turn done as the Owner fills in the company; later-phase steps are listed but not counted', async () => {
       // Without the demo fleet: the three fleet steps (Phase 7) are open as well.
-      await ctx.db.driverUnavailability.deleteMany({});
-      await ctx.db.vehicleDocument.deleteMany({});
-      await ctx.db.vehicle.deleteMany({});
-      await ctx.db.vehicleCategory.deleteMany({});
-      await ctx.db.driver.deleteMany({});
+      await removeDemoFleet(ctx.db);
       const first = data<SetupChecklistView>(
         await owner.get('/api/v1/tenant/setup-checklist').expect(200),
       );

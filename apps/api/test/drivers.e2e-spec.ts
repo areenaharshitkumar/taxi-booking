@@ -13,6 +13,7 @@ import {
   clearRateLimits,
   createTestApp,
   loginAs,
+  removeDemoFleet,
   resetData,
   tenantHost,
   type TestContext,
@@ -46,9 +47,8 @@ describe('Drivers (Phase 7)', () => {
 
   beforeEach(async () => {
     ctx.seed = await resetData(ctx);
-    // Start without the demo drivers (their logins stay: the seed's "Demo Driver" account is used below).
-    await ctx.db.driverUnavailability.deleteMany({});
-    await ctx.db.driver.deleteMany({});
+    // Start without the demo fleet (the logins stay: the seed's "Demo Driver" account is used below).
+    await removeDemoFleet(ctx.db);
     await clearRateLimits(ctx.redis);
     owner = await loginAs(ctx, 'bareilly', 'owner');
   });

@@ -240,6 +240,16 @@ npm run doctor       # every line must say OK
 Restart `npm run dev` afterwards. Uploaded logos are saved in the `storage` folder inside the project (git ignores it;
 `FILE_STORAGE_DIR` in `.env` can point elsewhere).
 
+### Updating an existing setup to Phase 7 (once)
+Phase 7 (2026-12-16) adds vehicles, drivers and leave. No new package and nothing to install: the database feature it
+needs (`btree_gist`) is part of PostgreSQL and is switched on by the migration.
+```powershell
+npm run db:migrate   # vehicle categories, vehicles, documents, drivers, leave; the driver-phone setting
+npm run db:seed      # adds a demo fleet to each demo company (only if the company has no vehicles or drivers yet)
+npm run doctor       # every line must say OK
+```
+Restart `npm run dev` afterwards (Ctrl + C, then `npm run dev`).
+
 ---
 
 ## 8. Daily use
@@ -257,6 +267,7 @@ Open:
 - Email inbox (Mailpit): http://localhost:8025
 - **Super Admin panel (Phase 5): http://admin.localhost:3000**
 - **Company dashboard (Phase 6): http://bareilly.localhost:3000/login** (and http://demo2.localhost:3000/login)
+- **Driver area (Phase 7): http://bareilly.localhost:3000/login** as `driver@demo-bareilly.test` → opens `/driver`
 
 The terminal shows three coloured parts: `[api]`, `[worker]` (background jobs; it checks subscriptions once a day at
 the reminder time, 09:00 India time by default) and `[web]`.
@@ -320,6 +331,33 @@ the panel, open *Second Demo Cabs → Modules & limits* and add **audit** for th
     (`PLAN_LIMIT_REACHED`). Raise the limit in the Super Admin panel (*Modules & limits*) and try again.
 11. **Isolation:** after uploading the Bareilly logo, copy its address (right-click → copy image address), change
     `bareilly` to `demo2` in it and open it: **404**. Customers of Bareilly never appear on demo2.
+
+### Trying fleet and drivers (Phase 7)
+Log in at http://bareilly.localhost:3000/login as `owner@demo-bareilly.test` / `DevOnly-Taxi-2026!`. The demo seed has
+added 4 categories, 5 vehicles and 3 drivers (all fake).
+1. **Dashboard:** new tiles *Vehicles* (5 of 25 counted, 1 in maintenance), *Drivers* and *Documents* (one insurance
+   is expired, some documents and one licence expire soon). The checklist steps *Vehicle categories*, *Vehicles* and
+   *Drivers* are now real and already done.
+2. **Vehicle categories:** edit a category, try to delete one that has vehicles (refused). A brand-new company sees the
+   button **"Add 4 example categories"** (try it on a company created in the Super Admin panel).
+3. **Vehicles:** search `scorpio` or `UP 25 DM 1001`; add a vehicle as `up 25 xy-1234` (it is saved as `UP25XY1234`);
+   open it, add documents with expiry dates, change one date (a renewal). Set a vehicle to *In maintenance* or
+   *Inactive*.
+4. **Expiring documents:** expired first, then the ones within 30 days (switch to 60/90 days). Inactive vehicles and
+   drivers are left out.
+5. **Drivers:** add a driver; open one, add leave (whole days). Try an overlapping leave: refused with the clashing
+   dates.
+6. **Driver login:** open *Demo Driver Two* → *Driver login* → enter an email → Mailpit shows the invitation. Open its
+   link, set a password, and log in at http://bareilly.localhost:3000/login with that email: you land in the **driver
+   area** (`/driver`): my trips (empty until Phase 9), my details, my leave. As the Owner, set the driver to
+   *Inactive*: the driver is logged out at once.
+7. **Booking settings:** new choice *Customer's phone for the driver* (from assignment until the trip ends, or hidden).
+8. **Plan limits:** log in at http://demo2.localhost:3000/login as `owner@demo-two.test` (test plan Lite: 2 vehicles,
+   3 drivers). Add vehicles until **"Your plan allows 2 vehicles…"** appears (`PLAN_LIMIT_REACHED`). An *Inactive*
+   vehicle can still be added, but not made active. Lite has no driver area, so *Driver login* shows "not part of your
+   plan".
+9. **Isolation:** both companies have a vehicle `UP25DM1001` (numbers are unique per company only). Copy the address
+   of a Bareilly vehicle page, change `bareilly` to `demo2`: "Not found".
 
 ### Trying the login (Phase 3, before the login pages exist)
 1. Open Swagger: http://localhost:4000/api/docs

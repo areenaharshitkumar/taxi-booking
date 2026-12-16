@@ -144,6 +144,18 @@ export async function resetData(
   return seedDemoData(db, passwordHash, 'localhost');
 }
 
+/**
+ * Removes the demo fleet (Phase 7) in every company: leave, vehicle documents, vehicles, categories and drivers.
+ * The demo logins stay (the "driver" accounts lose their driver record). Use it in tests that count fleet rows.
+ */
+export async function removeDemoFleet(db: TestContext['db']): Promise<void> {
+  await db.driverUnavailability.deleteMany({});
+  await db.vehicleDocument.deleteMany({});
+  await db.vehicle.deleteMany({});
+  await db.vehicleCategory.deleteMany({});
+  await db.driver.deleteMany({});
+}
+
 /** Clears the rate-limit counters (tests log in many times from the same address). */
 export async function clearRateLimits(redis: RedisService): Promise<void> {
   const keys = await redis.keys('p:rl:*');

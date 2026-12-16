@@ -7,6 +7,7 @@ import { ARGON2_PRODUCTION } from '../auth/password/password.service';
 import { loadConfig, loadRootEnvFile } from '../config/env';
 import { createPrismaClient } from '../prisma/prisma.service';
 import {
+  DEMO_FLEET,
   DEMO_PASSWORD,
   DEMO_PLANS,
   DEMO_SUPER_ADMIN,
@@ -55,6 +56,7 @@ async function main(): Promise<void> {
     '',
     ...DEMO_TENANTS.flatMap((tenant) => [
       `Tenant "${tenant.displayName}"  slug: ${tenant.slug}  plan: ${tenant.plan}  dashboard: http://${tenant.slug}.${config.TENANT_BASE_DOMAIN}:3000/login`,
+      `   demo fleet: ${DEMO_FLEET[tenant.slug].vehicles.length} vehicles, ${DEMO_FLEET[tenant.slug].drivers.length} drivers (created once; the "driver" login opens /driver)`,
       ...DEMO_USERS.map(
         (user) => `   ${user.role.padEnd(14)} ${demoEmail(tenant.slug, user.local)}`,
       ),

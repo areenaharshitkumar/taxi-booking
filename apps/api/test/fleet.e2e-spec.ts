@@ -13,6 +13,7 @@ import {
   clearRateLimits,
   createTestApp,
   loginAs,
+  removeDemoFleet,
   resetData,
   type TestContext,
 } from './helpers/test-app';
@@ -27,15 +28,6 @@ describe('Fleet (Phase 7)', () => {
   let ctx: TestContext;
   let owner: Browser;
   const today = () => todayIn('Asia/Kolkata');
-
-  /** Removes the demo fleet, so every test starts from an empty fleet in both companies. */
-  async function emptyFleet(): Promise<void> {
-    await ctx.db.driverUnavailability.deleteMany({});
-    await ctx.db.vehicleDocument.deleteMany({});
-    await ctx.db.vehicle.deleteMany({});
-    await ctx.db.vehicleCategory.deleteMany({});
-    await ctx.db.driver.deleteMany({});
-  }
 
   const addCategory = async (browser: Browser, name = 'Sedan', seats = 4) =>
     data<VehicleCategoryView>(
@@ -66,7 +58,8 @@ describe('Fleet (Phase 7)', () => {
 
   beforeEach(async () => {
     ctx.seed = await resetData(ctx);
-    await emptyFleet();
+    // Every test starts from an empty fleet in both companies.
+    await removeDemoFleet(ctx.db);
     await clearRateLimits(ctx.redis);
     owner = await loginAs(ctx, 'bareilly', 'owner');
   });

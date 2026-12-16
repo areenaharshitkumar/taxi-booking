@@ -223,6 +223,16 @@ of the host only, else 404) and `GET /public/pages/{slug}`. New error codes: `PL
 | `GET/POST /drivers` · `GET/PATCH/DELETE /drivers/{id}` | `driver.read` / `driver.manage` |
 | `POST /drivers/{id}/invite-login` | `driver.manage` |
 | `GET/POST /drivers/{id}/unavailability` · `DELETE /driver-unavailability/{id}` | `driver.read` / `driver.manage` |
+
+**As built in Phase 7 (ADR-0016).** All paths above, plus `POST /vehicle-categories/examples` (`fleet.manage`, only
+while a company has no categories) and `POST /drivers/{id}/remove-login` (`driver.manage`). `invite-login` takes
+`{ email }` (or nothing, to send a pending invitation again) and needs the plan module `portals`.
+`GET /fleet/expiring?days=1..90` lists driver licences too when the user has `driver.read`. Lists are not paged (plan
+limits keep them small; at most 1 000 rows). `PATCH /vehicles/{id}` and `PATCH /drivers/{id}` accept an optional
+`version` (the `updatedAt` the screen loaded) and answer **`409 STALE_UPDATE`** when someone saved in between (§8).
+Plan limits answer `403 PLAN_LIMIT_REACHED` with `{ limit: "VEHICLES" | "DRIVERS", max, used }`. Overlapping leave
+answers `409 CONFLICT`. Driver area (§11.4): `GET /driver/me` and `GET /driver/trips?scope=upcoming|history` (empty,
+`availableFromPhase: 9`); the trip actions follow in Phase 9. Booking settings gain `customerContactForDriver`.
 | **Pricing & routes** | |
 | `GET /pricing-rules` · `POST /pricing-rules` | `pricing.read` / `pricing.manage` |
 | `GET /pricing-rules/{id}/versions` · `POST /pricing-rules/{id}/versions` (save = new version) | `pricing.read` / `pricing.manage` |

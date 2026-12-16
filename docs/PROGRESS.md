@@ -9,7 +9,7 @@
 | 4 | Multi-Tenant Foundation | ✅ DONE (509 tests, isolation proof) | ✅ "PHASE 4 APPROVED" — 2026-12-13 |
 | 5 | Super Admin | ✅ DONE (578 tests, admin panel) | ✅ "PHASE 5 APPROVED" — 2026-12-14 |
 | 6 | Taxi Owner Dashboard | ✅ DONE (639 tests, company dashboard) | ✅ "PHASE 6 APPROVED" — 2026-12-16 |
-| 7 | Fleet & Driver Management | NOT STARTED | — |
+| 7 | Fleet & Driver Management | ✅ DONE (671 tests, fleet + drivers + driver area) | ⏳ waiting for "PHASE 7 APPROVED" |
 | 8 | Pricing Engine | NOT STARTED | — |
 | 9 | Booking System | NOT STARTED | — |
 | 10 | Customer Website | NOT STARTED | — |
@@ -19,179 +19,93 @@
 | 14 | Production Deployment | NOT STARTED | — |
 | 15 | Flutter Mobile Apps | NOT STARTED | — |
 
-## Current state (2026-12-16): Phase 6 approved, Phase 7 plan waiting for the owner's OK
+## Current state (2026-12-16): Phase 7 built, waiting for the owner's review
 - Phase 6: **"PHASE 6 APPROVED"** by the owner on **2026-12-16**. ADR-0015 is Accepted.
-- Phase 7 plan: presented to the owner on 2026-12-16. **No Phase 7 code is written yet.** Start coding only after the
-  owner writes "OK, Phase 7 shuru karo", with answers to Q-P7-1..5 (or "default").
-- The open questions with their defaults are saved in `docs/BUSINESS_QUESTIONS.md`, section "Phase 7 (Fleet &
-  drivers)", and repeated below.
+- Phase 7: started after "OK, Phase 7 shuru karo" (2026-12-16) and **built the same day**. ADR-0016 is Proposed until
+  the owner writes **"PHASE 7 APPROVED"**.
+- Q-P7-1..5: the owner gave no separate answers, so the **defaults** are in use (as in Phase 6). The owner confirms
+  or changes them at the review (`docs/BUSINESS_QUESTIONS.md`, "Phase 7").
 
-### Phase 7 plan: Fleet & drivers (about 2–3 days)
-Sources: SRS FR-FLT-01..06 and FR-DRV-01..05; `04` §5; `05` §3.3; `06` "Fleet", "Drivers" and §11.4; `08` Phase 7.
+## Last session summary (2026-12-16, Phase 7: Fleet & drivers) — waiting for "PHASE 7 APPROVED"
+Commits: `4082e8d` (ADR-0016), `f9c94c2` (database + shared types), `a3fa84a` (fleet API), `0a98252` (drivers API),
+`436afbc` (dashboard, checklist, setting), `b999e84` (website), plus the demo data and docs commit.
 
-What gets built (MVP, no file uploads):
-1. **Vehicle categories:** name, seats (1–60), AC/Non-AC, description, sort order, active. Category image: Later.
-2. **Vehicles:**
-   - registration number, unique within the company and stored uppercase without spaces ("up 25 ab-1234" becomes
-     "UP25AB1234");
-   - category, make/model, seats, AC, fuel type, colour;
-   - status ACTIVE / MAINTENANCE / INACTIVE, soft delete;
-   - the plan's vehicle limit (`PLAN_LIMIT_REACHED`), checked under a per-company lock like the staff limit.
-   - MAINTENANCE and INACTIVE vehicles cannot be assigned from Phase 9.
-3. **Vehicle documents:**
-   - RC, insurance, permit, fitness and PUC, each with a number, an expiry date and a note;
-   - `GET /fleet/expiring?days=30` gives an "expiring soon" list, and the dashboard warns about expired documents.
-4. **Drivers:**
-   - name, mobile, alternate contact, address, licence number (unique within the company), licence expiry, joining date;
-   - status ACTIVE / ON_LEAVE / INACTIVE, soft delete;
-   - licence expiry warnings and the plan's driver limit.
-5. **Driver leave:**
-   - from-date to to-date, whole days in the company's time zone, stored as `tstzrange`;
-   - overlapping leave for the same driver is refused by a database exclusion constraint.
-   - This needs the PostgreSQL extension `btree_gist`. It is free and marked trusted, and it ships with the local
-     PostgreSQL 17.12 (`~/dev/taxi-dev/pgsql`) and the CI image `postgres:17`. The database owner `taxi_migrator` can
-     create it in a migration. Phase 9 needs it as well, for preventing booking overlaps.
-6. **Driver login (optional):**
-   - `POST /drivers/{id}/invite-login` with the `driver` role (method: Q-P7-2);
-   - deactivating a driver disables the login and ends all of their sessions at once.
-7. **Driver area `/driver`** on the company host, mobile-first:
-   - "My trips" (`GET /driver/trips`) stays empty until Phase 9 and is filtered by `driver_id = me`;
-   - "My profile" (`GET /driver/me`).
-8. **Dashboard and checklist:**
-   - tiles for vehicles, drivers, documents expiring soon and expired documents;
-   - the setup checklist steps "categories, vehicles, drivers" become real.
-9. **Demo data:** Bareilly demo categories, vehicles with UP25 numbers, 3 drivers (one with a login) and some documents
-   that are expiring soon or expired.
+**What we built** (ADR-0016)
+1. **Database** (migration `20261216083321_fleet_drivers`):
+   - five company tables: `vehicle_categories`, `vehicles`, `vehicle_documents`, `drivers`, `driver_unavailability`;
+   - each with `tenant_id`, composite foreign keys, FORCE RLS and grants;
+   - registration and licence numbers normalised ("up 25 ab-1234" → `UP25AB1234`) and unique per company;
+   - leave = whole days; a trigger computes the period in the company's time zone, and an **exclusion constraint**
+     (`btree_gist`) refuses overlapping leave of the same driver, even when two people save at once;
+   - setting `customer_contact_for_driver` (Q-P7-5).
+2. **Fleet API:**
+   - categories, with **4 example categories** for an empty company (Q-P7-3);
+   - vehicles with status (ACTIVE / MAINTENANCE / INACTIVE) and the plan's **vehicle limit** (Q-P7-1);
+   - one document of each type per vehicle (RC, insurance, permit, fitness, PUC). A renewal keeps the old date in the
+     audit log (Q-P7-4);
+   - `GET /fleet/expiring` (expired first, then those expiring within 30 days; licences too with `driver.read`).
+3. **Drivers API:**
+   - drivers with the plan's **driver limit**;
+   - leave (an overlap answers 409 with the clashing dates);
+   - **optional login** through the staff invitation email (Q-P7-2): resend, remove. An INACTIVE or deleted driver is
+     logged out at once;
+   - driver area `GET /driver/me` and `GET /driver/trips` (empty until Phase 9).
+4. **Safety:**
+   - edits of vehicles and drivers carry a `version`: a stale save answers **409 STALE_UPDATE** instead of overwriting
+     someone else's change;
+   - driver audit entries name the changed fields only (no licence, address or phone values); leave reasons are
+     never logged.
+5. **Dashboard and checklist:**
+   - tiles for vehicles (used / limit, maintenance), drivers (used / limit, away today) and documents (expired /
+     expiring soon);
+   - the checklist steps categories, vehicles and drivers are real now.
+6. **Website:**
+   - `/manage/vehicles` (+ detail with documents), `/manage/categories`, `/manage/expiring`, `/manage/drivers`
+     (+ detail with leave and login);
+   - booking settings get the Q-P7-5 choice;
+   - **`/driver`**, a mobile-first driver area. Drivers land there after login.
+7. **Demo data:** `bareilly` gets 4 categories, 5 vehicles (one expired insurance, documents expiring soon) and
+   3 drivers (the "Demo Driver" login is linked, one licence expires soon, one leave entry). `demo2` gets 1 vehicle and
+   1 driver. Created once; changes made in the dashboard are kept.
+8. **Tests:**
+   - new suites `fleet-database`, `fleet` and `drivers`;
+   - the RLS matrix covers the 5 new tables;
+   - isolation T1/T3/T4/T19 for fleet and drivers, and T10 in part.
+9. **Docs:** ADR-0016, BUSINESS_QUESTIONS (Phase 7), LOCAL_SETUP_WINDOWS ("Updating to Phase 7", "Trying fleet and
+   drivers"), README, 04 (Phase 7 tables), 06 (as built), 07 §18, PHASE4_ISOLATION_PROOF (T1, T4, T10, T16, T19).
 
-Security:
-- `tenant_id`, composite foreign keys, FORCE RLS and `tenant_isolation` policies on the 5 new tables
-  (`vehicle_categories`, `vehicles`, `vehicle_documents`, `drivers`, `driver_unavailability`).
-- Isolation tests:
-  - T1 for categories, vehicles, documents, drivers and leave: company A asking for B's record by id gets 404;
-  - a cross-company foreign key is rejected by the database;
-  - a driver gets 403 on staff endpoints;
-  - T10 is partly covered here, and fully in Phase 9 once trips exist.
-- Permissions: `fleet.read`, `fleet.manage`, `driver.read`, `driver.manage` (Owner and Manager manage, Booking staff
-  view), and `driver_portal.access` for drivers.
-- Personal data such as licence and address is not written into the audit log as values; only the changed field names
-  are logged.
-
-Commit order (tests after every commit, full `npm run check` at the end):
-1. ADR-0016 (Phase 7 choices, with the owner's answers)
-2. Database migration and shared types
-3. Fleet API and tests
-4. Drivers, leave, driver login and driver area API, with tests
-5. Dashboard tiles and checklist
-6. Web screens (`/manage/fleet/...`, `/manage/drivers/...`, `/driver`)
-7. Demo data, docs, the full check and a smoke test
-
-Later (not in Phase 7):
-- document scans (FR-FLT-07) and automatic expiry reminder emails (FR-FLT-08);
-- category images;
-- driver earnings (FR-DRV-06);
-- SMS-code login (paid SMS).
-- The assignment checks (expired insurance, permit or licence warns, Owner/Manager override with a reason, FR-FLT-04)
-  come in Phase 9.
-
-### Open questions for Phase 7 (owner to answer; suggested defaults)
-- 🟡 **Q-P7-1 What counts towards the limits:**
-  - Vehicles: ACTIVE and MAINTENANCE count; INACTIVE and deleted do not, so a car back from the workshop never hits
-    the limit.
-  - Drivers: ACTIVE and ON_LEAVE count; INACTIVE and deleted do not.
-  - Making something active again checks the limit.
-- 🟡 **Q-P7-2 Driver login:**
-  - Login is optional.
-  - *Default:* an invitation email (free, the same flow as staff).
-  - Alternative: the mobile number plus a first password set by the office, changed at first login. No email needed,
-    about 1 extra day of work.
-  - An SMS code needs paid SMS: Later.
-- 🟡 **Q-P7-3 Example categories:**
-  - *Default:* when the list is empty, a button adds 4 editable examples: Sedan 4, SUV 6, Innova 7, Tempo Traveller 12,
-    all AC.
-  - Alternative: every new company gets them automatically.
-- 🟡 **Q-P7-4 Vehicle documents:**
-  - RC, insurance, permit, fitness and PUC, one entry each per vehicle. A renewal changes the expiry date, and the old
-    date stays in the audit log.
-  - Warning 30 days before expiry. Alternative: each company chooses 7–90 days.
-- 🟡 **Q-P7-5 Driver sees the customer's phone** (`09` Q8):
-  - *Default:* shown from assignment until the trip is completed.
-  - The company can switch to "hidden: the driver calls the office".
-  - Saved in Phase 7, applied in Phase 9.
-- Optional from the owner: real vehicle categories and models from the Bareilly client. Otherwise demo names are used.
-
-## Last session summary (2026-12-15, Phase 6: Taxi Owner dashboard) — approved ("PHASE 6 APPROVED", 2026-12-16)
-Plan accepted by the owner ("OK, Phase 6 shuru karo"):
-- Q-P6-4 with additions: **Owner-only** payment details, every change in the audit log, and the Owner chooses
-  "UPI only" or "UPI + bank".
-- Q-P6-5 with an addition: show the number or **only a call button**, chosen per company.
-- Q-P6-1..3 were left as the placeholder text, so the **defaults** were used; the owner confirmed them on 2026-12-16
-  ("default theek hai").
-
-Commits: `cb40316` (ADR-0015), `acc8670` (database + shared + settings), `ff88f17` (API: company, staff, roles,
-customers), `d13ab12` (website), plus the docs commit.
-
-**What we built** (ADR-0015)
-1. **Database:**
-   - `customers` (website registrations + phone customers; existing registered customers copied in);
-   - `tenant_pages`;
-   - `tenant_payment_details`;
-   - new `tenant_settings` columns: GSTIN, logo, hero text, driver contact when/how, checklist confirmation;
-   - new Owner-only permission `payment_details.manage`;
-   - a company may rename only itself.
-
-   All new tables are under RLS with CHECK rules (GSTIN, UPI ID, IFSC, account number, bank fields all-or-none).
-2. **Company API** (`/tenant/...`):
-   - profile: names and GSTIN, with a real GSTIN check;
-   - **logo upload**: content checked, 2 MB, 4000 px, no SVG; stored outside the web root and served only for the
-     company of the host (**T16 ✅**);
-   - **payment details**: Owner only, not even in a Super Admin support session; audited with the account number
-     masked; every Owner gets an email;
-   - **policy pages**: original templates, "reviewed by a lawyer" mark;
-   - driver-contact settings, setup checklist, dashboard tiles by permission.
-3. **Staff & roles:**
-   - invite within the plan's staff limit (`PLAN_LIMIT_REACHED`, checked under a lock);
-   - role change, deactivate (logged out at once), reactivate, resend invite, force logout;
-   - nobody acts on themselves, an Owner or someone with more rights;
-   - the Owner switches permissions of Manager / Booking staff / Accountant, never Owner-only ones and never beyond
-     the plan.
-4. **Customers:**
-   - list, search and pages; phone customers with a duplicate-mobile warning;
-   - edit (a registered customer's login email stays);
-   - Owner-only anonymise.
-5. **Website on the company address:**
-   - `/login`, `/forgot-password`, `/reset-password`;
-   - `/manage` with 12 screens (dashboard + checklist, profile, logo, website & payments, pages, booking settings,
-     staff, roles, customers, plan & support access, audit log, my devices);
-   - "Not in your plan" for modules outside the plan.
-6. **Tests:** new suites owner-company, staff, customers, image parser; the RLS matrix covers the new tables.
-7. **Docs:** ADR-0015, BUSINESS_QUESTIONS (Phase 6), LOCAL_SETUP_WINDOWS (Phase 6 update + "Trying the company
-   dashboard"), README, 04, 06 §11.5, 07 §8/§18, INTEGRATIONS (call masking, file storage), PHASE4_ISOLATION_PROOF (T16 ✅).
-
-**Verification (2026-12-15):**
-- `npm run check` → format ✅, lint ✅, typecheck ✅, build ✅ (29 pages), tests **639/639** ✅ (25 suites; 61 new).
-- Real run through the Next.js website proxy (separate ports 4100/3100, **test** database):
-  - login, `/auth/me` with modules, and dashboard worked;
-  - logo upload through the proxy → 201, served as image/png with the same bytes;
-  - the same logo URL on demo2 → 404; SVG → 415;
-  - remove → old URL 404;
-  - logout → 401.
+**Verification (2026-12-16):**
+- `npm run check` → format ✅, lint ✅, typecheck ✅, build ✅ (34 pages), tests **671/671** ✅ (27 suites; 32 more
+  than Phase 6).
+- The first full run was stopped because the PC was low on memory. The second found one failing test: the demo
+  seed now creates a fleet, and `drivers.e2e-spec` removed only the demo drivers, so the demo vehicle documents showed
+  up in its expiry list. Fixed with one shared test helper, `removeDemoFleet` (`test/helpers/test-app.ts`), used by the
+  fleet, drivers and company suites. The third run passed completely.
+- Real run of the built API on the **test** database (separate port 4100):
+  - Bareilly owner: 5 demo vehicles (limit 5/25), UP25DM1001 documents (insurance expired, PUC expiring), expiry
+    list (4 items: 3 vehicle documents and 1 driver licence), 3 drivers (limit 3/40), 4 categories, dashboard tiles
+    (vehicles 5, 1 in maintenance; drivers 3; documents 1 expired, 3 expiring); adding and deleting a category
+    → 201/204; logout → 401.
+  - Demo driver login: `/driver/me` → "Demo Driver"; `/driver/trips` → empty list ("from Phase 9"); `/drivers` and
+    `/vehicles` → 403.
+  - demo2 owner: sees only its own UP25DM1001; Bareilly's vehicle id and its documents → 404. A Bareilly session
+    cookie on the demo2 host → 401.
+- The built website (`next start`, port 3100) served `/manage`, `/manage/categories`, `/manage/vehicles` (+ detail),
+  `/manage/expiring`, `/manage/drivers` (+ detail), `/manage/booking` and `/driver` → 200. Clicking through the
+  screens with data needs `npm run dev`, because only the development server forwards `/api` calls.
 - Smoke servers and files were removed afterwards.
-- One RLS test ("parallel jobs") once failed with a database pool timeout while the PC was busy. It passed on
-  re-run: a load effect, not a code error.
-
-**Done on the owner's PC:** `npm run db:migrate` and `npm run db:seed` (dev database: new tables + demo phone customers).
-The `npm run dev` that is running still has the **old API code** (new routes answer 404): **restart it** (Ctrl + C,
-then `npm run dev`).
 
 ## Next step
-1. Done by the owner: dashboard tried, 9 commits pushed (`origin/main` = `4863238`), "PHASE 6 APPROVED" (2026-12-16).
-2. Owner: answer Q-P7-1..5 (or "default") and write "OK, Phase 7 shuru karo". The plan is in the section above.
-3. Owner: `git push origin main` for the local commits made after `4863238` (not pushed by Claude).
-4. Owner, if available: the Bareilly client's real name, logo and GST status (09 Q2), and real vehicle categories.
-5. After the OK: Claude starts Phase 7 with ADR-0016 (commit order above).
+1. Owner: try the new screens (`docs/LOCAL_SETUP_WINDOWS.md` → "Trying fleet and drivers (Phase 7)").
+   First run once: `npm run db:migrate`, `npm run db:seed`, then restart `npm run dev`.
+2. Owner: confirm the Q-P7-1..5 defaults or change any of them.
+3. Owner: write **"PHASE 7 APPROVED"**, then `git push origin main` (Claude does not push).
+4. Optional from the owner: the Bareilly client's real vehicle categories and models, real name, logo and GST status.
+5. After approval: Phase 8 (pricing engine). Its first step is 5 worked Bareilly fare examples for the owner to check
+   before any code (`08` Phase 8). The owner's real rates (or the client's rate card) are needed then.
 
 ## Open questions
-- **Phase 7: Q-P7-1..5** (details and defaults in the Phase 7 section above and in `docs/BUSINESS_QUESTIONS.md`).
+- **Q-P7-1..5:** defaults in use, waiting for the owner's confirmation (`docs/BUSINESS_QUESTIONS.md`, "Phase 7").
 - Real plan names and prices: owner decides later (change them in the panel).
 - `docs/09-RISKS-ASSUMPTIONS.md` §3 (Q1–Q12): still open, needed in later phases.
 - Audit-log retention: 3 years proposed, waiting for the owner's CA.
@@ -216,6 +130,13 @@ then `npm run dev`).
   module gets the plan check automatically through its permissions (`@taxi/shared` PERMISSIONS → module).
 - Phase 6: uploaded logos are stored in `storage/` (git-ignored; `FILE_STORAGE_DIR` in `.env`); tests use
   `.local/test-storage`. Production storage (S3-compatible) and backups: Phase 14.
+- Phase 7: raw SQL that **returns** a `timestamptz` (`$queryRaw`) loses the time-zone offset through the driver
+  adapter when the server's time zone is not UTC (this PC: Asia/Calcutta). Format such values in SQL
+  (`to_char(... AT TIME ZONE 'UTC', ...)`) or compare in SQL. Normal Prisma queries are not affected. The leave
+  `period` is therefore never read by the app (dates are), and the overlap check stays in the database. Phase 9 must
+  keep this in mind for assignment windows.
+- Phase 7: a new tenant table that should be visible in the RLS matrix needs rows for **both** demo companies in the
+  seed or in `rls.e2e-spec.ts` (the catalogue check fails otherwise).
 - Phase 6: `npm run db:seed` switches the default permissions of the two **demo** companies' roles back on (role
   changes made while testing on `bareilly`/`demo2` are undone; real companies are never seeded).
 - Phase 5: `npm run dev` starts three processes (api, worker, web). The worker runs from `apps/api/dist` and restarts
@@ -230,7 +151,8 @@ npm run doctor           # every line must say OK
 npm run db:migrate       # only after pulling new migrations
 npm run dev              # API + worker + website; stop with Ctrl + C
 ```
-Open: http://localhost:3000 (website) · **http://admin.localhost:3000 (Super Admin panel)** · http://localhost:4000/api/v1/health · http://localhost:4000/api/docs (Swagger) · http://localhost:8025 (Mailpit inbox).
+Open: http://localhost:3000 (website) · **http://admin.localhost:3000 (Super Admin panel)** ·
+**http://bareilly.localhost:3000/login (company dashboard; as `driver@demo-bareilly.test` → driver area)** · http://localhost:4000/api/v1/health · http://localhost:4000/api/docs (Swagger) · http://localhost:8025 (Mailpit inbox).
 Two demo companies (Phase 4): http://bareilly.localhost:4000/api/v1/tenant/public-profile · http://demo2.localhost:4000/api/v1/tenant/public-profile
 
 Demo data: `npm run db:seed` (fake data; prints the logins; every demo password is `DevOnly-Taxi-2026!`; also unlocks demo accounts).
