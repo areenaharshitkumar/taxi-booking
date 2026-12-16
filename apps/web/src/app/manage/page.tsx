@@ -19,6 +19,9 @@ const STEP_LINKS: Partial<Record<ChecklistStepKey, string>> = {
   pages: '/manage/pages',
   booking: '/manage/booking',
   staff: '/manage/staff',
+  categories: '/manage/categories',
+  vehicles: '/manage/vehicles',
+  drivers: '/manage/drivers',
 };
 
 function Tile({ title, children }: { title: string; children: React.ReactNode }) {
@@ -151,6 +154,48 @@ export default function DashboardPage() {
                 <p className="text-sm text-ink-muted">
                   {t.customersNew(dashboard.data.customers.newThisMonth)}
                 </p>
+              </Tile>
+            )}
+            {dashboard.data.vehicles && (
+              <Tile title={t.vehicles}>
+                <p className="text-lg font-bold">
+                  {t.used(dashboard.data.vehicles.used, dashboard.data.vehicles.max)}
+                </p>
+                {dashboard.data.vehicles.maintenance > 0 && (
+                  <p className="text-sm text-ink-muted">
+                    {t.maintenance(dashboard.data.vehicles.maintenance)}
+                  </p>
+                )}
+              </Tile>
+            )}
+            {dashboard.data.drivers && (
+              <Tile title={t.drivers}>
+                <p className="text-lg font-bold">
+                  {t.used(dashboard.data.drivers.used, dashboard.data.drivers.max)}
+                </p>
+                {dashboard.data.drivers.onLeaveToday > 0 && (
+                  <p className="text-sm text-ink-muted">
+                    {t.awayToday(dashboard.data.drivers.onLeaveToday)}
+                  </p>
+                )}
+              </Tile>
+            )}
+            {dashboard.data.documents && (
+              <Tile title={t.documents}>
+                {dashboard.data.documents.expired > 0 ? (
+                  <Badge tone="danger">{t.expired(dashboard.data.documents.expired)}</Badge>
+                ) : null}
+                <p className="text-sm text-ink-muted">
+                  {t.expiringSoon(dashboard.data.documents.expiringSoon)}
+                </p>
+                {dashboard.data.documents.expired + dashboard.data.documents.expiringSoon > 0 && (
+                  <Link
+                    href="/manage/expiring"
+                    className="text-sm font-semibold text-brand underline underline-offset-4"
+                  >
+                    {t.seeList}
+                  </Link>
+                )}
               </Tile>
             )}
             <Tile title={t.bookings}>

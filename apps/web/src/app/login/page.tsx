@@ -5,13 +5,13 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { ErrorNote } from '@/components/admin/bits';
 import { Alert, Button, Card, Field, Loading, TextInput } from '@/components/ui';
-import { post, resetCsrf } from '@/lib/api-client';
+import { get, post, resetCsrf } from '@/lib/api-client';
 import { useAction, useApi } from '@/lib/use-api';
 import { en } from '@/messages/en';
 
 const t = en.auth.login;
 
-/** Staff / Owner login on the company's own address (bareilly.localhost:3000/login). */
+/** Staff, Owner and driver login on the company's own address (bareilly.localhost:3000/login). */
 export default function LoginPage() {
   const router = useRouter();
   const site = useApi<{ name: string }>('/tenant/public-profile');
@@ -25,7 +25,13 @@ export default function LoginPage() {
     setPassword('');
     if (result !== undefined) {
       resetCsrf();
-      router.replace('/manage');
+      // Drivers go to the driver area, everybody else to the company dashboard (ADR-0016 §7).
+      const me = await get<{ permissions: string[] }>('/auth/me').catch(() => null);
+      const driverOnly =
+        me !== null &&
+        !me.permissions.includes('dashboard.read') &&
+        me.permissions.includes('driver_portal.access');
+      router.replace(driverOnly ? '/driver' : '/manage');
     }
   }
 

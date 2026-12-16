@@ -53,6 +53,15 @@ const NAV: NavItem[] = [
     permission: 'customer.read',
     module: 'customers',
   },
+  { href: '/manage/vehicles', label: t.nav.vehicles, permission: 'fleet.read', module: 'fleet' },
+  {
+    href: '/manage/categories',
+    label: t.nav.categories,
+    permission: 'fleet.read',
+    module: 'fleet',
+  },
+  { href: '/manage/expiring', label: t.nav.expiring, permission: 'fleet.read', module: 'fleet' },
+  { href: '/manage/drivers', label: t.nav.drivers, permission: 'driver.read', module: 'fleet' },
   { href: '/manage/plan', label: t.nav.plan, permission: 'subscription.read' },
   { href: '/manage/audit', label: t.nav.audit, permission: 'audit.read', module: 'audit' },
   { href: '/manage/account', label: t.nav.account },
@@ -68,10 +77,16 @@ export function ManageShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const me = useApi<MeProfile>('/auth/me');
   const unauthenticated = me.error?.status === 401;
+  // A driver has no back office: their place is the driver area (ADR-0016 §7).
+  const isDriverOnly =
+    !!me.data &&
+    !me.data.permissions.includes('dashboard.read') &&
+    me.data.permissions.includes('driver_portal.access');
 
   useEffect(() => {
     if (unauthenticated) router.replace('/login');
-  }, [unauthenticated, router]);
+    else if (isDriverOnly) router.replace('/driver');
+  }, [unauthenticated, isDriverOnly, router]);
 
   if (!me.data) {
     if (me.error && !unauthenticated) {

@@ -1,6 +1,8 @@
 'use client';
 
 import {
+  CUSTOMER_CONTACTS_FOR_DRIVER,
+  type CustomerContactForDriver,
   DRIVER_CONTACT_MODES,
   DRIVER_CONTACT_VISIBILITIES,
   type DriverContactMode,
@@ -38,6 +40,7 @@ interface BookingSettings {
   roundingMode: RoundingModeKey;
   driverContactVisibility: DriverContactVisibility;
   driverContactMode: DriverContactMode;
+  customerContactForDriver: CustomerContactForDriver;
   confirmedAt: string | null;
 }
 
@@ -67,6 +70,7 @@ function BookingForm({
   const [rounding, setRounding] = useState(initial.roundingMode);
   const [visibility, setVisibility] = useState(initial.driverContactVisibility);
   const [mode, setMode] = useState(initial.driverContactMode);
+  const [customerContact, setCustomerContact] = useState(initial.customerContactForDriver);
   const errors = fieldErrorsOf(action.error);
   const editable = can('settings.update');
 
@@ -82,6 +86,7 @@ function BookingForm({
         roundingMode: rounding,
         driverContactVisibility: visibility,
         driverContactMode: mode,
+        customerContactForDriver: customerContact,
       }),
     );
     if (result) {
@@ -188,13 +193,36 @@ function BookingForm({
             </Field>
             <Alert tone="neutral">{t.modeHint}</Alert>
           </div>
+          <div className="space-y-3 sm:col-span-2">
+            <h3 className="text-sm font-semibold">{t.customerContact}</h3>
+            <Field
+              label={t.visibility}
+              htmlFor="customerContactForDriver"
+              hint={t.customerContactHint}
+            >
+              <Select
+                id="customerContactForDriver"
+                value={customerContact}
+                onChange={(e) => setCustomerContact(e.target.value as CustomerContactForDriver)}
+              >
+                {CUSTOMER_CONTACTS_FOR_DRIVER.map((value) => (
+                  <option key={value} value={value}>
+                    {t.customerContacts[value]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
         </SaveForm>
       </Card>
     </div>
   );
 }
 
-/** FR-OWN-06: booking settings, including when and how customers can reach the driver (Q-P6-5). */
+/**
+ * FR-OWN-06: booking settings, including when and how customers can reach the driver (Q-P6-5) and when the
+ * driver may see the customer's phone (Q-P7-5).
+ */
 export default function BookingSettingsPage() {
   const settings = useApi<SettingsView>('/tenant/settings');
   return (
