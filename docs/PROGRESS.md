@@ -19,6 +19,106 @@
 | 14 | Production Deployment | NOT STARTED | — |
 | 15 | Flutter Mobile Apps | NOT STARTED | — |
 
+## Current state (2026-12-16): Phase 6 approved, Phase 7 plan waiting for the owner's OK
+- Phase 6: **"PHASE 6 APPROVED"** by the owner on **2026-12-16**. ADR-0015 is Accepted.
+- Phase 7 plan: presented to the owner on 2026-12-16. **No Phase 7 code is written yet.** Start coding only after the
+  owner writes "OK, Phase 7 shuru karo", with answers to Q-P7-1..5 (or "default").
+- The open questions with their defaults are saved in `docs/BUSINESS_QUESTIONS.md`, section "Phase 7 (Fleet &
+  drivers)", and repeated below.
+
+### Phase 7 plan: Fleet & drivers (about 2–3 days)
+Sources: SRS FR-FLT-01..06 and FR-DRV-01..05; `04` §5; `05` §3.3; `06` "Fleet", "Drivers" and §11.4; `08` Phase 7.
+
+What gets built (MVP, no file uploads):
+1. **Vehicle categories:** name, seats (1–60), AC/Non-AC, description, sort order, active. Category image: Later.
+2. **Vehicles:**
+   - registration number, unique within the company and stored uppercase without spaces ("up 25 ab-1234" becomes
+     "UP25AB1234");
+   - category, make/model, seats, AC, fuel type, colour;
+   - status ACTIVE / MAINTENANCE / INACTIVE, soft delete;
+   - the plan's vehicle limit (`PLAN_LIMIT_REACHED`), checked under a per-company lock like the staff limit.
+   - MAINTENANCE and INACTIVE vehicles cannot be assigned from Phase 9.
+3. **Vehicle documents:**
+   - RC, insurance, permit, fitness and PUC, each with a number, an expiry date and a note;
+   - `GET /fleet/expiring?days=30` gives an "expiring soon" list, and the dashboard warns about expired documents.
+4. **Drivers:**
+   - name, mobile, alternate contact, address, licence number (unique within the company), licence expiry, joining date;
+   - status ACTIVE / ON_LEAVE / INACTIVE, soft delete;
+   - licence expiry warnings and the plan's driver limit.
+5. **Driver leave:**
+   - from-date to to-date, whole days in the company's time zone, stored as `tstzrange`;
+   - overlapping leave for the same driver is refused by a database exclusion constraint.
+   - This needs the PostgreSQL extension `btree_gist`. It is free and marked trusted, and it ships with the local
+     PostgreSQL 17.12 (`~/dev/taxi-dev/pgsql`) and the CI image `postgres:17`. The database owner `taxi_migrator` can
+     create it in a migration. Phase 9 needs it as well, for preventing booking overlaps.
+6. **Driver login (optional):**
+   - `POST /drivers/{id}/invite-login` with the `driver` role (method: Q-P7-2);
+   - deactivating a driver disables the login and ends all of their sessions at once.
+7. **Driver area `/driver`** on the company host, mobile-first:
+   - "My trips" (`GET /driver/trips`) stays empty until Phase 9 and is filtered by `driver_id = me`;
+   - "My profile" (`GET /driver/me`).
+8. **Dashboard and checklist:**
+   - tiles for vehicles, drivers, documents expiring soon and expired documents;
+   - the setup checklist steps "categories, vehicles, drivers" become real.
+9. **Demo data:** Bareilly demo categories, vehicles with UP25 numbers, 3 drivers (one with a login) and some documents
+   that are expiring soon or expired.
+
+Security:
+- `tenant_id`, composite foreign keys, FORCE RLS and `tenant_isolation` policies on the 5 new tables
+  (`vehicle_categories`, `vehicles`, `vehicle_documents`, `drivers`, `driver_unavailability`).
+- Isolation tests:
+  - T1 for categories, vehicles, documents, drivers and leave: company A asking for B's record by id gets 404;
+  - a cross-company foreign key is rejected by the database;
+  - a driver gets 403 on staff endpoints;
+  - T10 is partly covered here, and fully in Phase 9 once trips exist.
+- Permissions: `fleet.read`, `fleet.manage`, `driver.read`, `driver.manage` (Owner and Manager manage, Booking staff
+  view), and `driver_portal.access` for drivers.
+- Personal data such as licence and address is not written into the audit log as values; only the changed field names
+  are logged.
+
+Commit order (tests after every commit, full `npm run check` at the end):
+1. ADR-0016 (Phase 7 choices, with the owner's answers)
+2. Database migration and shared types
+3. Fleet API and tests
+4. Drivers, leave, driver login and driver area API, with tests
+5. Dashboard tiles and checklist
+6. Web screens (`/manage/fleet/...`, `/manage/drivers/...`, `/driver`)
+7. Demo data, docs, the full check and a smoke test
+
+Later (not in Phase 7):
+- document scans (FR-FLT-07) and automatic expiry reminder emails (FR-FLT-08);
+- category images;
+- driver earnings (FR-DRV-06);
+- SMS-code login (paid SMS).
+- The assignment checks (expired insurance, permit or licence warns, Owner/Manager override with a reason, FR-FLT-04)
+  come in Phase 9.
+
+### Open questions for Phase 7 (owner to answer; suggested defaults)
+- 🟡 **Q-P7-1 What counts towards the limits:**
+  - Vehicles: ACTIVE and MAINTENANCE count; INACTIVE and deleted do not, so a car back from the workshop never hits
+    the limit.
+  - Drivers: ACTIVE and ON_LEAVE count; INACTIVE and deleted do not.
+  - Making something active again checks the limit.
+- 🟡 **Q-P7-2 Driver login:**
+  - Login is optional.
+  - *Default:* an invitation email (free, the same flow as staff).
+  - Alternative: the mobile number plus a first password set by the office, changed at first login. No email needed,
+    about 1 extra day of work.
+  - An SMS code needs paid SMS: Later.
+- 🟡 **Q-P7-3 Example categories:**
+  - *Default:* when the list is empty, a button adds 4 editable examples: Sedan 4, SUV 6, Innova 7, Tempo Traveller 12,
+    all AC.
+  - Alternative: every new company gets them automatically.
+- 🟡 **Q-P7-4 Vehicle documents:**
+  - RC, insurance, permit, fitness and PUC, one entry each per vehicle. A renewal changes the expiry date, and the old
+    date stays in the audit log.
+  - Warning 30 days before expiry. Alternative: each company chooses 7–90 days.
+- 🟡 **Q-P7-5 Driver sees the customer's phone** (`09` Q8):
+  - *Default:* shown from assignment until the trip is completed.
+  - The company can switch to "hidden: the driver calls the office".
+  - Saved in Phase 7, applied in Phase 9.
+- Optional from the owner: real vehicle categories and models from the Bareilly client. Otherwise demo names are used.
+
 ## Last session summary (2026-12-15, Phase 6: Taxi Owner dashboard) — approved ("PHASE 6 APPROVED", 2026-12-16)
 Plan accepted by the owner ("OK, Phase 6 shuru karo"):
 - Q-P6-4 with additions: **Owner-only** payment details, every change in the audit log, and the Owner chooses
@@ -85,10 +185,13 @@ then `npm run dev`).
 
 ## Next step
 1. Done by the owner: dashboard tried, 9 commits pushed (`origin/main` = `4863238`), "PHASE 6 APPROVED" (2026-12-16).
-2. Owner: if available, the Bareilly client's real name, logo and GST status (09 Q2).
-3. **Phase 7: Fleet & drivers**: plan presented to the owner (2026-12-16); coding starts after the owner's OK.
+2. Owner: answer Q-P7-1..5 (or "default") and write "OK, Phase 7 shuru karo". The plan is in the section above.
+3. Owner: `git push origin main` for the local commits made after `4863238` (not pushed by Claude).
+4. Owner, if available: the Bareilly client's real name, logo and GST status (09 Q2), and real vehicle categories.
+5. After the OK: Claude starts Phase 7 with ADR-0016 (commit order above).
 
 ## Open questions
+- **Phase 7: Q-P7-1..5** (details and defaults in the Phase 7 section above and in `docs/BUSINESS_QUESTIONS.md`).
 - Real plan names and prices: owner decides later (change them in the panel).
 - `docs/09-RISKS-ASSUMPTIONS.md` §3 (Q1–Q12): still open, needed in later phases.
 - Audit-log retention: 3 years proposed, waiting for the owner's CA.
