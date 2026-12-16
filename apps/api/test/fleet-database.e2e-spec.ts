@@ -2,7 +2,7 @@ import type { PrismaClient } from '../src/generated/prisma/client';
 import { createPrismaClient } from '../src/prisma/prisma.service';
 import type { Db } from '../src/prisma/prisma.service';
 import { asTenant } from './helpers/db-roles';
-import { createTestApp, resetData, type TestContext } from './helpers/test-app';
+import { createTestApp, removeDemoFleet, resetData, type TestContext } from './helpers/test-app';
 
 const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
 
@@ -69,12 +69,8 @@ describe('Fleet and drivers in the database (Phase 7)', () => {
     ctx.seed = await resetData(ctx);
     A = ctx.seed.tenants.bareilly.id;
     B = ctx.seed.tenants.demo2.id;
-    // Start from an empty fleet, whatever the demo seed contains.
-    await ctx.db.driverUnavailability.deleteMany({});
-    await ctx.db.vehicleDocument.deleteMany({});
-    await ctx.db.vehicle.deleteMany({});
-    await ctx.db.vehicleCategory.deleteMany({});
-    await ctx.db.driver.deleteMany({});
+    // Start from an empty fleet, whatever the demo seed contains (Phase 8 prices point to the categories).
+    await removeDemoFleet(ctx.db);
   });
 
   afterAll(async () => {

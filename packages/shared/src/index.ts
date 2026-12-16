@@ -15,6 +15,7 @@ export * from './errors';
 export * from './fleet';
 export * from './permissions';
 export * from './plans';
+export * from './pricing';
 export * from './tenancy';
 
 /** Response of GET /api/v1/health. Deliberately minimal: no internal details are leaked. */

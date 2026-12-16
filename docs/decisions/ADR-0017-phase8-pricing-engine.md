@@ -163,8 +163,9 @@ It has its own version string (`ENGINE_VERSION = "1.0.0"`), stored in every snap
 - **Final fare** (`calculateFinal`, used from Phase 9): from the quote's frozen input plus the actuals. Extra km
   beyond the quoted km at the extra-km rate; LOCAL extra time in blocks (Q-P8-9) at the extra-hour rate; toll,
   parking, state tax and other from receipts. For outstation trips the proposal is: driver allowance for the actual
-  calendar days but never fewer than quoted, and nights from the actual times. **These outstation rules are
-  confirmed with worked examples at the start of Phase 9**, before bookings use them.
+  calendar days but never fewer than quoted, and the quoted nights unless staff correct them (the trip's start and
+  end times do not show when the car was driving). LOCAL trips count nights from the actual times. **These
+  outstation rules are confirmed with worked examples at the start of Phase 9**, before bookings use them.
 
 ### 8. Snapshots: a confirmed fare never changes
 - The calculator returns a **snapshot**: the complete engine input (every rate, setting, distance, time and

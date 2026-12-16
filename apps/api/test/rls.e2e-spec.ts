@@ -14,7 +14,7 @@ import { createTestApp, type TestContext } from './helpers/test-app';
  * so a table added later is tested automatically.
  */
 
-/** Tables that every Phase 7 database must have under RLS (more are found automatically). */
+/** Tables that every Phase 8 database must have under RLS (more are found automatically). */
 const KNOWN_TENANT_TABLES = [
   'audit_logs',
   'auth_sessions',
@@ -22,12 +22,18 @@ const KNOWN_TENANT_TABLES = [
   'customers',
   'driver_unavailability',
   'drivers',
+  'local_packages',
+  'pricing_rule_versions',
+  'pricing_rules',
+  'pricing_settings_versions',
   'refresh_tokens',
   'role_permissions',
   'roles',
+  'route_distances',
   'subscription_notices',
   'subscription_payments',
   'support_sessions',
+  'tax_config_versions',
   'tenant_domains',
   'tenant_feature_overrides',
   'tenant_limit_overrides',
@@ -211,6 +217,36 @@ describe('Row Level Security and database roles (T12, T13, T14)', () => {
           driverId: driver.id,
           startsOn: new Date('2027-03-01T00:00:00Z'),
           endsOn: new Date('2027-03-02T00:00:00Z'),
+        },
+      });
+      // Phase 8 tables (also filled by the demo seed; these rows make the test independent of it).
+      const rule = await ctx.db.pricingRule.create({
+        data: { tenantId, vehicleCategoryId: category.id, tripType: 'LOCAL' },
+      });
+      const ruleVersion = await ctx.db.pricingRuleVersion.create({
+        data: { tenantId, pricingRuleId: rule.id, versionNo: 1, extraKmRate: '12.00' },
+      });
+      await ctx.db.localPackage.create({
+        data: {
+          tenantId,
+          pricingRuleVersionId: ruleVersion.id,
+          name: 'Isolation test package',
+          includedHours: 8,
+          includedKm: 80,
+          price: '2200.00',
+        },
+      });
+      await ctx.db.pricingSettingsVersion.create({ data: { tenantId, versionNo: 99 } });
+      await ctx.db.taxConfigVersion.create({
+        data: { tenantId, versionNo: 99, taxableLineTypes: ['BASE_KM'] },
+      });
+      await ctx.db.routeDistance.create({
+        data: {
+          tenantId,
+          fromCity: 'Isolation From',
+          toCity: 'Isolation To',
+          distanceKm: '10.0',
+          durationMinutes: 20,
         },
       });
     }

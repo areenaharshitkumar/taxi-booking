@@ -2,7 +2,8 @@
 // Phase 4: tenant settings, feature flags, Row Level Security - see ADR-0013;
 // Phase 5: plans, subscriptions, support sessions, platform settings - see ADR-0014;
 // Phase 6: customers, policy pages, payment details, logo, driver contact settings - see ADR-0015;
-// Phase 7: vehicle categories, vehicles, vehicle documents, drivers, driver leave - see ADR-0016).
+// Phase 7: vehicle categories, vehicles, vehicle documents, drivers, driver leave - see ADR-0016;
+// Phase 8: pricing settings, pricing rules and versions, local packages, GST versions, route table - see ADR-0017).
 // Source of truth for the design: docs/05-DB-SCHEMA-PROPOSAL.md. Later phases add tables via new migrations.
 //
 // Conventions (05 §1):
@@ -198,6 +199,35 @@ enum DriverStatus {
   @@map("driver_status")
 }
 
+/// A pricing rule exists per vehicle category and trip type (FR-PRC-01, ADR-0017 §2).
+enum TripType {
+  ONE_WAY
+  ROUND_TRIP
+  LOCAL
+  AIRPORT_TRANSFER
+  RAILWAY_TRANSFER
+
+  @@map("trip_type")
+}
+
+/// The empty drive back of a one-way trip (owner decision Q-P8-2): company setting, optional route override.
+enum EmptyReturnMode {
+  NONE
+  FIXED_KM
+  PERCENT
+  FULL
+
+  @@map("empty_return_mode")
+}
+
+/// GST split when a company switches GST on (Q-P8-5): CGST + SGST (each half the rate) or IGST.
+enum GstSplitMode {
+  CGST_SGST
+  IGST
+
+  @@map("gst_split_mode")
+}
+
 // ---------------------------------------------------------------- platform & tenants
 
 /// A taxi company using the platform. Platform table: RLS lets taxi_app read only its own row.
@@ -238,6 +268,12 @@ model Tenant {
   vehicleDocuments  VehicleDocument[]
   drivers           Driver[]
   driverLeave       DriverUnavailability[]
+  pricingSettings   PricingSettingsVersion[]
+  pricingRules      PricingRule[]
+  pricingVersions   PricingRuleVersion[]
+  localPackages     LocalPackage[]
+  taxConfigs        TaxConfigVersion[]
+  routes            RouteDistance[]
 
   @@map("tenants")
 }
@@ -867,8 +903,9 @@ model VehicleCategory {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  vehicles Vehicle[]
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicles     Vehicle[]
+  pricingRules PricingRule[]
 
   @@unique([tenantId, id])
   @@index([tenantId, sortOrder])
@@ -976,4 +1013,162 @@ model DriverUnavailability {
   @@unique([tenantId, id])
   @@index([tenantId, driverId, startsOn])
   @@map("driver_unavailability")
+}
+
+// ---------------------------------------------------------------- pricing & route table (Phase 8, ADR-0017)
+
+/// Company-wide pricing rules (ADR-0017 §3). IMMUTABLE: every save is a new version (the highest version_no is the
+/// current one); taxi_app may only read and add rows (grants in SQL). No row yet = the built-in defaults.
+model PricingSettingsVersion {
+  id                     String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId               String          @map("tenant_id") @db.Uuid
+  versionNo              Int             @map("version_no")
+  /// Q-P8-2: the empty drive back of one-way and transfer trips (a route may override it).
+  emptyReturnMode        EmptyReturnMode @default(FULL) @map("empty_return_mode")
+  /// km for FIXED_KM, % of the distance for PERCENT, NULL otherwise (CHECK in SQL).
+  emptyReturnValue       Decimal?        @map("empty_return_value") @db.Decimal(8, 2)
+  /// Q-P8-7: the empty drive back also counts for the night charge.
+  emptyReturnNightCharge Boolean         @default(false) @map("empty_return_night_charge")
+  /// Q-P8-8: the customer also pays the toll of the empty drive back.
+  emptyReturnToll        Boolean         @default(false) @map("empty_return_toll")
+  /// Night window in minutes of the day (company time zone): default 22:00 (1320) to 06:00 (360).
+  nightStartMinute       Int             @default(1320) @map("night_start_minute")
+  nightEndMinute         Int             @default(360) @map("night_end_minute")
+  /// Q-P8-9: extra time is charged in blocks of this many minutes, rounded up (1 = exact minutes).
+  extraTimeBlockMinutes  Int             @default(30) @map("extra_time_block_minutes")
+  note                   String?
+  createdByUserId        String?         @map("created_by_user_id") @db.Uuid
+  createdAt              DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, versionNo])
+  @@map("pricing_settings_versions")
+}
+
+/// Prices of one vehicle category for one trip type (FR-PRC-01). The rates live in versions; switched off, never deleted.
+model PricingRule {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  vehicleCategoryId String   @map("vehicle_category_id") @db.Uuid
+  tripType          TripType @map("trip_type")
+  /// Inactive: no quotes for this category and trip type.
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  category VehicleCategory      @relation(fields: [tenantId, vehicleCategoryId], references: [tenantId, id], onDelete: Restrict)
+  versions PricingRuleVersion[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, vehicleCategoryId, tripType])
+  @@map("pricing_rules")
+}
+
+/// The rates of a pricing rule (FR-PRC-02/03). IMMUTABLE: every save is a new version; old versions are kept for ever,
+/// and quote snapshots point to them. Money is numeric, never a float. Unused fields of a trip type are 0.
+model PricingRuleVersion {
+  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId              String   @map("tenant_id") @db.Uuid
+  pricingRuleId         String   @map("pricing_rule_id") @db.Uuid
+  versionNo             Int      @map("version_no")
+  perKmRate             Decimal  @default(0) @map("per_km_rate") @db.Decimal(10, 2)
+  /// 0 = off (owner decision B 7).
+  minKmPerDay           Int      @default(0) @map("min_km_per_day")
+  driverAllowancePerDay Decimal  @default(0) @map("driver_allowance_per_day") @db.Decimal(10, 2)
+  /// Per night with driving inside the company's night window. 0 = off.
+  nightCharge           Decimal  @default(0) @map("night_charge") @db.Decimal(10, 2)
+  extraKmRate           Decimal  @default(0) @map("extra_km_rate") @db.Decimal(10, 2)
+  extraHourRate         Decimal  @default(0) @map("extra_hour_rate") @db.Decimal(10, 2)
+  /// Flat airport or railway charge (AIRPORT_TRANSFER / RAILWAY_TRANSFER rules only).
+  transferCharge        Decimal  @default(0) @map("transfer_charge") @db.Decimal(10, 2)
+  note                  String?
+  createdByUserId       String?  @map("created_by_user_id") @db.Uuid
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant   Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  rule     PricingRule    @relation(fields: [tenantId, pricingRuleId], references: [tenantId, id], onDelete: Restrict)
+  packages LocalPackage[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, pricingRuleId, versionNo])
+  @@map("pricing_rule_versions")
+}
+
+/// A local package of one LOCAL rule version, e.g. 8 h / 80 km (owner decision B 11d). IMMUTABLE with its version.
+model LocalPackage {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId             String   @map("tenant_id") @db.Uuid
+  pricingRuleVersionId String   @map("pricing_rule_version_id") @db.Uuid
+  name                 String
+  includedHours        Int      @map("included_hours")
+  includedKm           Int      @map("included_km")
+  price                Decimal  @db.Decimal(12, 2)
+  sortOrder            Int      @default(0) @map("sort_order")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant  Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  version PricingRuleVersion @relation(fields: [tenantId, pricingRuleVersionId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, pricingRuleVersionId])
+  @@map("local_packages")
+}
+
+/// GST settings (FR-PRC-07, Q-P8-5). IMMUTABLE versions; no row = GST off. No rate is built in: the company types it,
+/// and a CA must verify the setup. Only the Owner changes it (tax.manage).
+model TaxConfigVersion {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String       @map("tenant_id") @db.Uuid
+  versionNo        Int          @map("version_no")
+  gstEnabled       Boolean      @default(false) @map("gst_enabled")
+  /// Typed by the company (0.01-99.99); required when GST is on (CHECK in SQL).
+  gstRatePercent   Decimal?     @map("gst_rate_percent") @db.Decimal(5, 2)
+  splitMode        GstSplitMode @default(CGST_SGST) @map("split_mode")
+  sacCode          String?      @map("sac_code")
+  /// Line types GST applies to (a subset of the taxable line types; CHECK in SQL).
+  taxableLineTypes String[]     @map("taxable_line_types")
+  /// The Owner confirmed that a CA checked these settings.
+  caConfirmed      Boolean      @default(false) @map("ca_confirmed")
+  note             String?
+  createdByUserId  String?      @map("created_by_user_id") @db.Uuid
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, versionNo])
+  @@map("tax_config_versions")
+}
+
+/// The company's route table (FR-QTE-02, ADR-0008): city-to-city km and driving time, optional toll / parking estimates
+/// (Q-P8-3) and an optional empty-return override (Q-P8-2). Unique per company ignoring case among routes that are not
+/// deleted (expression index in SQL). Never deleted (deleted_at).
+model RouteDistance {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String           @map("tenant_id") @db.Uuid
+  fromCity         String           @map("from_city")
+  toCity           String           @map("to_city")
+  distanceKm       Decimal          @map("distance_km") @db.Decimal(8, 1)
+  durationMinutes  Int              @map("duration_minutes")
+  /// The route also works from to_city to from_city.
+  bidirectional    Boolean          @default(true)
+  /// Typical toll for ONE direction.
+  tollEstimate     Decimal?         @map("toll_estimate") @db.Decimal(10, 2)
+  /// Typical parking for the whole trip.
+  parkingEstimate  Decimal?         @map("parking_estimate") @db.Decimal(10, 2)
+  /// NULL = the company setting applies.
+  emptyReturnMode  EmptyReturnMode? @map("empty_return_mode")
+  emptyReturnValue Decimal?         @map("empty_return_value") @db.Decimal(8, 2)
+  notes            String?
+  deletedAt        DateTime?        @map("deleted_at") @db.Timestamptz(6)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@map("route_distances")
 }

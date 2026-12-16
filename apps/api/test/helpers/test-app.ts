@@ -145,10 +145,25 @@ export async function resetData(
 }
 
 /**
- * Removes the demo fleet (Phase 7) in every company: leave, vehicle documents, vehicles, categories and drivers.
- * The demo logins stay (the "driver" accounts lose their driver record). Use it in tests that count fleet rows.
+ * Removes the demo prices (Phase 8) in every company: packages, rule versions, rules, company pricing settings, GST
+ * versions and routes. As the table owner: the API role can never delete these rows.
+ */
+export async function removeDemoPricing(db: TestContext['db']): Promise<void> {
+  await db.localPackage.deleteMany({});
+  await db.pricingRuleVersion.deleteMany({});
+  await db.pricingRule.deleteMany({});
+  await db.pricingSettingsVersion.deleteMany({});
+  await db.taxConfigVersion.deleteMany({});
+  await db.routeDistance.deleteMany({});
+}
+
+/**
+ * Removes the demo fleet (Phase 7) in every company: leave, vehicle documents, vehicles, categories and drivers,
+ * and the demo prices that point to the categories (Phase 8). The demo logins stay (the "driver" accounts lose
+ * their driver record). Use it in tests that count fleet rows.
  */
 export async function removeDemoFleet(db: TestContext['db']): Promise<void> {
+  await removeDemoPricing(db);
   await db.driverUnavailability.deleteMany({});
   await db.vehicleDocument.deleteMany({});
   await db.vehicle.deleteMany({});
