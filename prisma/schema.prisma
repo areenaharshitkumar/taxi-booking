@@ -1,7 +1,8 @@
 // TaxiPlatform database schema (Phase 3: platform, identity & access, sessions, audit;
 // Phase 4: tenant settings, feature flags, Row Level Security - see ADR-0013;
 // Phase 5: plans, subscriptions, support sessions, platform settings - see ADR-0014;
-// Phase 6: customers, policy pages, payment details, logo, driver contact settings - see ADR-0015).
+// Phase 6: customers, policy pages, payment details, logo, driver contact settings - see ADR-0015;
+// Phase 7: vehicle categories, vehicles, vehicle documents, drivers, driver leave - see ADR-0016).
 // Source of truth for the design: docs/05-DB-SCHEMA-PROPOSAL.md. Later phases add tables via new migrations.
 //
 // Conventions (05 §1):
@@ -150,6 +151,53 @@ enum PageSlug {
   @@map("page_slug")
 }
 
+/// Owner decision Q-P7-5: when a driver may see the customer's phone (applied to trips from Phase 9).
+enum CustomerContactForDriver {
+  ASSIGNED_UNTIL_COMPLETE
+  HIDDEN
+
+  @@map("customer_contact_for_driver")
+}
+
+/// MAINTENANCE and INACTIVE vehicles cannot be assigned to trips (FR-FLT-05, Phase 9).
+enum VehicleStatus {
+  ACTIVE
+  MAINTENANCE
+  INACTIVE
+
+  @@map("vehicle_status")
+}
+
+enum FuelType {
+  PETROL
+  DIESEL
+  CNG
+  LPG
+  ELECTRIC
+  HYBRID
+
+  @@map("fuel_type")
+}
+
+/// One document of each type per vehicle (owner decision Q-P7-4).
+enum VehicleDocType {
+  RC
+  INSURANCE
+  PERMIT
+  FITNESS
+  PUC
+
+  @@map("vehicle_doc_type")
+}
+
+enum DriverStatus {
+  ACTIVE
+  ON_LEAVE
+  INACTIVE
+
+  @@map("driver_status")
+}
+
 // ---------------------------------------------------------------- platform & tenants
 
 /// A taxi company using the platform. Platform table: RLS lets taxi_app read only its own row.
@@ -165,26 +213,31 @@ model Tenant {
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  domains          TenantDomain[]
-  users            User[]
-  roles            Role[]
-  sessions         AuthSession[]
-  authTokens       AuthToken[]
-  auditLogs        AuditLog[]
-  rolePerms        RolePermission[]
-  userRoles        UserRole[]
-  refreshTokens    RefreshToken[]
-  settings         TenantSettings?
-  featureOverrides TenantFeatureOverride[]
-  subscription     TenantSubscription?
-  payments         SubscriptionPayment[]
-  moduleOverrides  TenantModuleOverride[]
-  limitOverrides   TenantLimitOverride[]
-  supportSessions  SupportSession[]
-  notices          SubscriptionNotice[]
-  paymentDetails   TenantPaymentDetails?
-  pages            TenantPage[]
-  customers        Customer[]
+  domains           TenantDomain[]
+  users             User[]
+  roles             Role[]
+  sessions          AuthSession[]
+  authTokens        AuthToken[]
+  auditLogs         AuditLog[]
+  rolePerms         RolePermission[]
+  userRoles         UserRole[]
+  refreshTokens     RefreshToken[]
+  settings          TenantSettings?
+  featureOverrides  TenantFeatureOverride[]
+  subscription      TenantSubscription?
+  payments          SubscriptionPayment[]
+  moduleOverrides   TenantModuleOverride[]
+  limitOverrides    TenantLimitOverride[]
+  supportSessions   SupportSession[]
+  notices           SubscriptionNotice[]
+  paymentDetails    TenantPaymentDetails?
+  pages             TenantPage[]
+  customers         Customer[]
+  vehicleCategories VehicleCategory[]
+  vehicles          Vehicle[]
+  vehicleDocuments  VehicleDocument[]
+  drivers           Driver[]
+  driverLeave       DriverUnavailability[]
 
   @@map("tenants")
 }
@@ -298,6 +351,7 @@ model User {
   sessions   AuthSession[]
   authTokens AuthToken[]
   customer   Customer?
+  driver     Driver?
 
   @@unique([tenantId, id])
   @@unique([tenantId, email], map: "users_tenant_email_active_key", where: raw("deleted_at IS NULL"))
@@ -449,38 +503,40 @@ model AuditLog {
 /// Booking settings, branding and website contact details of one tenant (05 §3.1, ADR-0013, ADR-0015).
 /// Settings used only by later phases (cancellation policy, ...) are added by those phases.
 model TenantSettings {
-  tenantId                   String                  @id @map("tenant_id") @db.Uuid
+  tenantId                   String                   @id @map("tenant_id") @db.Uuid
   /// Advance payment percent of the quoted total (0-100). Money-related: numeric, never a float.
-  advancePercent             Decimal                 @default(20.00) @map("advance_percent") @db.Decimal(5, 2)
-  payLaterEnabled            Boolean                 @default(false) @map("pay_later_enabled")
-  quoteValidityHours         Int                     @default(48) @map("quote_validity_hours")
-  minLeadTimeMinutes         Int                     @default(120) @map("min_lead_time_minutes")
-  assignmentBufferMinutes    Int                     @default(60) @map("assignment_buffer_minutes")
-  roundingMode               RoundingMode            @default(NEAREST_1_HALF_UP) @map("rounding_mode")
+  advancePercent             Decimal                  @default(20.00) @map("advance_percent") @db.Decimal(5, 2)
+  payLaterEnabled            Boolean                  @default(false) @map("pay_later_enabled")
+  quoteValidityHours         Int                      @default(48) @map("quote_validity_hours")
+  minLeadTimeMinutes         Int                      @default(120) @map("min_lead_time_minutes")
+  assignmentBufferMinutes    Int                      @default(60) @map("assignment_buffer_minutes")
+  roundingMode               RoundingMode             @default(NEAREST_1_HALF_UP) @map("rounding_mode")
   /// Q-P6-5: when and how a customer may reach the assigned driver (applied to trips from Phase 9).
-  driverContactVisibility    DriverContactVisibility @default(ASSIGNED_UNTIL_COMPLETE) @map("driver_contact_visibility")
-  driverContactMode          DriverContactMode       @default(SHOW_NUMBER) @map("driver_contact_mode")
+  driverContactVisibility    DriverContactVisibility  @default(ASSIGNED_UNTIL_COMPLETE) @map("driver_contact_visibility")
+  driverContactMode          DriverContactMode        @default(SHOW_NUMBER) @map("driver_contact_mode")
+  /// Q-P7-5: when the assigned driver may see the customer's phone (applied to trips from Phase 9).
+  customerContactForDriver   CustomerContactForDriver @default(ASSIGNED_UNTIL_COMPLETE) @map("customer_contact_for_driver")
   /// Set when the Owner confirmed the booking settings (setup checklist), or changed them.
-  bookingSettingsConfirmedAt DateTime?               @map("booking_settings_confirmed_at") @db.Timestamptz(6)
-  timezone                   String                  @default("Asia/Kolkata")
-  locale                     String                  @default("en-IN")
+  bookingSettingsConfirmedAt DateTime?                @map("booking_settings_confirmed_at") @db.Timestamptz(6)
+  timezone                   String                   @default("Asia/Kolkata")
+  locale                     String                   @default("en-IN")
   /// Branding: "#RRGGBB" colours (NULL = the website theme default) and a short tagline.
-  brandPrimaryColor          String?                 @map("brand_primary_color")
-  brandAccentColor           String?                 @map("brand_accent_color")
+  brandPrimaryColor          String?                  @map("brand_primary_color")
+  brandAccentColor           String?                  @map("brand_accent_color")
   tagline                    String?
   /// Random file name of the current logo ("logo-<32 hex>.png|jpg|webp"), stored outside the web root (ADR-0015 §6).
-  logoFile                   String?                 @map("logo_file")
+  logoFile                   String?                  @map("logo_file")
   /// Company profile (FR-OWN-01): GST number, optional.
   gstin                      String?
   /// Website text (FR-OWN-03).
-  heroHeading                String?                 @map("hero_heading")
-  heroSubtext                String?                 @map("hero_subtext")
+  heroHeading                String?                  @map("hero_heading")
+  heroSubtext                String?                  @map("hero_subtext")
   /// Public contact details shown on the tenant website.
-  contactPhone               String?                 @map("contact_phone")
-  contactEmail               String?                 @map("contact_email")
-  contactAddress             String?                 @map("contact_address")
-  createdAt                  DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                  DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  contactPhone               String?                  @map("contact_phone")
+  contactEmail               String?                  @map("contact_email")
+  contactAddress             String?                  @map("contact_address")
+  createdAt                  DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
@@ -791,4 +847,133 @@ model Customer {
   @@index([tenantId, email])
   @@index([tenantId, createdAt(sort: Desc)])
   @@map("customers")
+}
+
+// ---------------------------------------------------------------- fleet & drivers (Phase 7, ADR-0016)
+
+/// A vehicle category of the company (FR-FLT-01): Sedan, SUV, ... Never deleted (deleted_at hides it).
+/// The name is unique per company ignoring case, among categories that are not deleted (expression index in SQL).
+model VehicleCategory {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  name        String
+  seats       Int
+  isAc        Boolean   @default(true) @map("is_ac")
+  description String?
+  sortOrder   Int       @default(0) @map("sort_order")
+  /// Inactive categories are hidden from the customer website (Phase 10).
+  isActive    Boolean   @default(true) @map("is_active")
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicles Vehicle[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, sortOrder])
+  @@map("vehicle_categories")
+}
+
+/// A vehicle of the company (FR-FLT-02). Never deleted (deleted_at hides it and frees its registration number).
+model Vehicle {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String        @map("tenant_id") @db.Uuid
+  vehicleCategoryId String        @map("vehicle_category_id") @db.Uuid
+  /// Upper case, letters and digits only, e.g. UP25AB1234 (CHECK in SQL).
+  registrationNo    String        @map("registration_no")
+  makeModel         String        @map("make_model")
+  seatingCapacity   Int           @map("seating_capacity")
+  isAc              Boolean       @default(true) @map("is_ac")
+  fuelType          FuelType?     @map("fuel_type")
+  colour            String?
+  status            VehicleStatus @default(ACTIVE)
+  deletedAt         DateTime?     @map("deleted_at") @db.Timestamptz(6)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  category  VehicleCategory   @relation(fields: [tenantId, vehicleCategoryId], references: [tenantId, id], onDelete: Restrict)
+  documents VehicleDocument[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, registrationNo], map: "vehicles_tenant_registration_active_key", where: raw("deleted_at IS NULL"))
+  @@index([tenantId, vehicleCategoryId])
+  @@map("vehicles")
+}
+
+/// Expiry date of one vehicle document (FR-FLT-03): one row per type per vehicle (Q-P7-4). Scans: Later (FR-FLT-07).
+model VehicleDocument {
+  id         String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String         @map("tenant_id") @db.Uuid
+  vehicleId  String         @map("vehicle_id") @db.Uuid
+  docType    VehicleDocType @map("doc_type")
+  docNumber  String?        @map("doc_number")
+  /// The last day the document is valid.
+  expiryDate DateTime       @map("expiry_date") @db.Date
+  notes      String?
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicle Vehicle @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, vehicleId, docType])
+  @@index([tenantId, expiryDate])
+  @@map("vehicle_documents")
+}
+
+/// A driver of the company (FR-DRV-01), with an optional login (user_id, role "driver"). Never deleted.
+model Driver {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String       @map("tenant_id") @db.Uuid
+  userId        String?      @map("user_id") @db.Uuid
+  name          String
+  /// E.164, e.g. +919876543210.
+  mobile        String
+  altMobile     String?      @map("alt_mobile")
+  address       String?
+  /// Upper case, letters and digits only (CHECK in SQL). Unique per company among drivers that are not deleted.
+  licenceNo     String       @map("licence_no")
+  /// The last day the driving licence is valid.
+  licenceExpiry DateTime     @map("licence_expiry") @db.Date
+  joiningDate   DateTime?    @map("joining_date") @db.Date
+  status        DriverStatus @default(ACTIVE)
+  deletedAt     DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User?                  @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
+  leave  DriverUnavailability[]
+
+  @@unique([tenantId, id])
+  /// One driver record per login account.
+  @@unique([tenantId, userId])
+  @@unique([tenantId, licenceNo], map: "drivers_tenant_licence_active_key", where: raw("deleted_at IS NULL"))
+  @@index([tenantId, licenceExpiry])
+  @@map("drivers")
+}
+
+/// Leave of a driver (FR-DRV-03): whole days, both included. Overlapping leave of one driver is refused by an
+/// exclusion constraint on `period` (needs btree_gist; SQL only).
+model DriverUnavailability {
+  id              String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String                    @map("tenant_id") @db.Uuid
+  driverId        String                    @map("driver_id") @db.Uuid
+  startsOn        DateTime                  @map("starts_on") @db.Date
+  endsOn          DateTime                  @map("ends_on") @db.Date
+  /// Computed by a trigger from starts_on / ends_on in the company's time zone. Always set (CHECK in SQL).
+  period          Unsupported("tstzrange")?
+  reason          String?
+  createdByUserId String?                   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  driver Driver @relation(fields: [tenantId, driverId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, driverId, startsOn])
+  @@map("driver_unavailability")
 }

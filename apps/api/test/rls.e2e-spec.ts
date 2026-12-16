@@ -14,12 +14,14 @@ import { createTestApp, type TestContext } from './helpers/test-app';
  * so a table added later is tested automatically.
  */
 
-/** Tables that every Phase 6 database must have under RLS (more are found automatically). */
+/** Tables that every Phase 7 database must have under RLS (more are found automatically). */
 const KNOWN_TENANT_TABLES = [
   'audit_logs',
   'auth_sessions',
   'auth_tokens',
   'customers',
+  'driver_unavailability',
+  'drivers',
   'refresh_tokens',
   'role_permissions',
   'roles',
@@ -36,6 +38,9 @@ const KNOWN_TENANT_TABLES = [
   'tenant_subscriptions',
   'user_roles',
   'users',
+  'vehicle_categories',
+  'vehicle_documents',
+  'vehicles',
 ];
 
 /** Tables WITHOUT RLS that the API roles may touch: catalogues and platform-only tables. */
@@ -169,6 +174,44 @@ describe('Row Level Security and database roles (T12, T13, T14)', () => {
       });
       await ctx.db.tenantPaymentDetails.create({
         data: { tenantId, upiId: 'isolation.test@okbank' },
+      });
+      // Phase 7 tables (also filled by the demo seed; these rows make the test independent of it).
+      const category = await ctx.db.vehicleCategory.create({
+        data: { tenantId, name: 'Isolation test category', seats: 4 },
+      });
+      const vehicle = await ctx.db.vehicle.create({
+        data: {
+          tenantId,
+          vehicleCategoryId: category.id,
+          registrationNo: 'ISO0001',
+          makeModel: 'Isolation test car',
+          seatingCapacity: 4,
+        },
+      });
+      await ctx.db.vehicleDocument.create({
+        data: {
+          tenantId,
+          vehicleId: vehicle.id,
+          docType: 'PUC',
+          expiryDate: new Date('2027-06-30T00:00:00Z'),
+        },
+      });
+      const driver = await ctx.db.driver.create({
+        data: {
+          tenantId,
+          name: 'Isolation Test Driver',
+          mobile: '+917000000099',
+          licenceNo: 'ISO000000001',
+          licenceExpiry: new Date('2030-01-01T00:00:00Z'),
+        },
+      });
+      await ctx.db.driverUnavailability.create({
+        data: {
+          tenantId,
+          driverId: driver.id,
+          startsOn: new Date('2027-03-01T00:00:00Z'),
+          endsOn: new Date('2027-03-02T00:00:00Z'),
+        },
       });
     }
     // Platform rows (no tenant) in the shared tables.
@@ -542,7 +585,7 @@ describe('Row Level Security and database roles (T12, T13, T14)', () => {
   });
 
   describe('the platform role sees platform rows only', () => {
-    it('cannot read users, roles, tenant settings, customers, pages or payment details at all', async () => {
+    it('cannot read users, roles, settings, customers, pages, payment details, fleet or drivers at all', async () => {
       for (const query of [
         () => platformDb.user.count(),
         () => platformDb.role.count(),
@@ -553,6 +596,11 @@ describe('Row Level Security and database roles (T12, T13, T14)', () => {
         () => platformDb.customer.count(),
         () => platformDb.tenantPage.count(),
         () => platformDb.tenantPaymentDetails.count(),
+        () => platformDb.vehicleCategory.count(),
+        () => platformDb.vehicle.count(),
+        () => platformDb.vehicleDocument.count(),
+        () => platformDb.driver.count(),
+        () => platformDb.driverUnavailability.count(),
       ]) {
         await expect(query()).rejects.toThrow(/permission denied/i);
       }

@@ -12,6 +12,7 @@ export const API_VERSION = '1';
 
 export * from './company';
 export * from './errors';
+export * from './fleet';
 export * from './permissions';
 export * from './plans';
 export * from './tenancy';
