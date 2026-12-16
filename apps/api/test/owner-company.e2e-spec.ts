@@ -367,14 +367,14 @@ describe('Company back office (Phase 6)', () => {
   });
 
   describe('setup checklist and dashboard (FR-OWN-07)', () => {
-    it('steps turn done as the Owner fills in the company; later-phase steps are listed but not counted', async () => {
-      // Without the demo fleet: the three fleet steps (Phase 7) are open as well.
+    it('steps turn done as the Owner fills in the company, the fleet and the prices', async () => {
+      // Without the demo fleet and prices: the fleet steps (Phase 7) and the price steps (Phase 8) are open too.
       await removeDemoFleet(ctx.db);
       const first = data<SetupChecklistView>(
         await owner.get('/api/v1/tenant/setup-checklist').expect(200),
       );
       expect(first).toEqual(
-        expect.objectContaining({ doneCount: 0, totalCount: 8, complete: false }),
+        expect.objectContaining({ doneCount: 0, totalCount: 10, complete: false }),
       );
       expect(first.steps.find((s) => s.key === 'staff')).toEqual(
         expect.objectContaining({ done: true, optional: true }),
@@ -383,7 +383,10 @@ describe('Company back office (Phase 6)', () => {
         expect.objectContaining({ done: false, optional: false, availableInPhase: null }),
       );
       expect(first.steps.find((s) => s.key === 'pricing')).toEqual(
-        expect.objectContaining({ availableInPhase: 8 }),
+        expect.objectContaining({ done: false, optional: false, availableInPhase: null }),
+      );
+      expect(first.steps.find((s) => s.key === 'routes')).toEqual(
+        expect.objectContaining({ done: false, optional: false, availableInPhase: null }),
       );
       await owner
         .patch('/api/v1/tenant/website', {
@@ -407,7 +410,7 @@ describe('Company back office (Phase 6)', () => {
         await owner.get('/api/v1/tenant/setup-checklist').expect(200),
       );
       expect(done).toEqual(
-        expect.objectContaining({ doneCount: 5, totalCount: 8, complete: false }),
+        expect.objectContaining({ doneCount: 5, totalCount: 10, complete: false }),
       );
       // Phase 7: a category, a vehicle and a driver complete the checklist.
       const sedan = data<{ id: string }>(
@@ -429,11 +432,39 @@ describe('Company back office (Phase 6)', () => {
           licenceExpiry: '2030-06-30',
         })
         .expect(201);
+      const fleetDone = data<SetupChecklistView>(
+        await owner.get('/api/v1/tenant/setup-checklist').expect(200),
+      );
+      expect(fleetDone).toEqual(
+        expect.objectContaining({ doneCount: 8, totalCount: 10, complete: false }),
+      );
+      // Phase 8: prices for the category and one route complete the checklist.
+      await owner
+        .post('/api/v1/pricing-rules', {
+          vehicleCategoryId: sedan.id,
+          tripType: 'ONE_WAY',
+          rates: {
+            perKmRate: '12',
+            minKmPerDay: 0,
+            driverAllowancePerDay: '300',
+            nightCharge: '250',
+            extraKmRate: '12',
+          },
+        })
+        .expect(201);
+      await owner
+        .post('/api/v1/routes', {
+          fromCity: 'Bareilly',
+          toCity: 'Delhi',
+          distanceKm: '250',
+          durationMinutes: 360,
+        })
+        .expect(201);
       const complete = data<SetupChecklistView>(
         await owner.get('/api/v1/tenant/setup-checklist').expect(200),
       );
       expect(complete).toEqual(
-        expect.objectContaining({ doneCount: 8, totalCount: 8, complete: true }),
+        expect.objectContaining({ doneCount: 10, totalCount: 10, complete: true }),
       );
     });
 
@@ -454,7 +485,7 @@ describe('Company back office (Phase 6)', () => {
           staff: { max: 15, used: 3 },
           customers: { total: 3, newThisMonth: 3 },
           supportSession: expect.objectContaining({ adminName: 'Demo Super Admin' }) as unknown,
-          checklist: expect.objectContaining({ totalCount: 8 }) as unknown,
+          checklist: expect.objectContaining({ totalCount: 10 }) as unknown,
         }),
       );
       expect(full.plan).toEqual(

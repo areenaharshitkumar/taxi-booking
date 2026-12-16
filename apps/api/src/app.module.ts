@@ -12,6 +12,7 @@ import { HealthModule } from './health/health.module';
 import { MailModule } from './mail/mail.module';
 import { PlansModule } from './plans/plans.module';
 import { PlatformModule } from './platform/platform.module';
+import { PricingModule } from './pricing/pricing.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
 import { StaffModule } from './staff/staff.module';
@@ -41,6 +42,7 @@ export class AppModule {
         StaffModule,
         CustomersModule,
         FleetModule,
+        PricingModule,
         HealthModule,
       ],
       providers: [

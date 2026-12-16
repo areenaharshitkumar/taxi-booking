@@ -100,7 +100,16 @@ export type AuditAction =
   | 'driver.login.invited'
   | 'driver.login.removed'
   | 'driver.leave.added'
-  | 'driver.leave.removed';
+  | 'driver.leave.removed'
+  // Phase 8: pricing, GST and the route table (ADR-0017 §11). Versions log old and new values.
+  | 'pricing.settings.version_added'
+  | 'pricing_rule.created'
+  | 'pricing_rule.version_added'
+  | 'pricing_rule.updated'
+  | 'tax_config.version_added'
+  | 'route.created'
+  | 'route.updated'
+  | 'route.deleted';
 
 export interface AuditEntry {
   action: AuditAction;

@@ -17,6 +17,8 @@ import { RolesService } from '../auth/roles.service';
 import { AppError } from '../common/app-error';
 import { daysBetween, fromDbDateOrNull, todayIn } from '../common/dates';
 import type { ClientInfo } from '../common/request-context';
+import { pricingChecklistFacts } from '../pricing/pricing-rules.service';
+import { routeCount } from '../pricing/routes.service';
 import { fleetChecklistFacts, fleetDashboardFacts } from '../fleet/fleet-rules';
 import type { TenantPaymentDetails } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
@@ -355,7 +357,9 @@ export class CompanyService {
 
   async checklist(): Promise<SetupChecklistView> {
     const tenantId = this.db.tenantId();
-    const hasFleet = (await this.plans.enabledModules()).has('fleet');
+    const modules = await this.plans.enabledModules();
+    const hasFleet = modules.has('fleet');
+    const hasPricing = modules.has('pricing');
     const facts = await this.db.transaction(async (tx) => {
       const settings = await ensureSettings(tx, tenantId);
       return {
@@ -364,6 +368,12 @@ export class CompanyService {
         pages: await tx.tenantPage.count({ where: { tenantId } }),
         staff: await countStaff(tx, tenantId),
         fleet: hasFleet ? await fleetChecklistFacts(tx, tenantId) : null,
+        pricing: hasPricing
+          ? {
+              ...(await pricingChecklistFacts(tx, tenantId)),
+              routes: (await routeCount(tx, tenantId)) > 0,
+            }
+          : null,
       };
     });
     const step = (
@@ -387,8 +397,10 @@ export class CompanyService {
             step('drivers', facts.fleet.drivers),
           ]
         : []),
-      step('pricing', false, false, 8),
-      step('routes', false, false, 8),
+      // Phase 8: required when the plan includes the pricing module, not shown otherwise (ADR-0017 §12).
+      ...(facts.pricing
+        ? [step('pricing', facts.pricing.pricing), step('routes', facts.pricing.routes)]
+        : []),
     ];
     const required = steps.filter((s) => !s.optional && s.availableInPhase === null);
     const doneCount = required.filter((s) => s.done).length;
