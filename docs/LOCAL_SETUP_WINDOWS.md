@@ -245,10 +245,16 @@ Phase 7 (2026-12-16) adds vehicles, drivers and leave. No new package and nothin
 needs (`btree_gist`) is part of PostgreSQL and is switched on by the migration.
 ```powershell
 npm run db:migrate   # vehicle categories, vehicles, documents, drivers, leave; the driver-phone setting
-npm run db:seed      # adds a demo fleet to each demo company (only if the company has no vehicles or drivers yet)
+npm run db:seed      # adds a demo fleet to each demo company (only if it has no vehicle categories and no drivers yet)
 npm run doctor       # every line must say OK
 ```
 Restart `npm run dev` afterwards (Ctrl + C, then `npm run dev`).
+- `db:migrate` (`prisma migrate deploy`) only adds the missing migration. Your existing data stays as it is.
+- Do **not** use `npx prisma migrate dev` or `migrate reset` on the dev database: they can delete it.
+- `db:seed` deletes nothing. It does set the demo logins' password back to `DevOnly-Taxi-2026!`, and the demo
+  companies' tagline and brand colour back to the demo values.
+- "Something went wrong" on the login page, with `column … does not exist` in the API window, means the migration
+  has not been applied yet.
 
 ---
 

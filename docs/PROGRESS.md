@@ -145,6 +145,9 @@ Commit order (tests after every commit, full `npm run check` at the end):
 - 🟡 **Q-P8-1 Rate card** (`09` Q4):
   - Does the Bareilly client have a rate card?
   - *Default:* placeholder demo rates. Each company changes them in the pricing screen.
+  - ⚠️ **These rates are demo placeholders only, not real prices.** The real rate card will come from the Bareilly
+    client. Until then the demo data and the worked examples (`docs/PRICING_EXAMPLES.md`) use these numbers. When
+    the real card arrives, the company enters it in the pricing screen, and the examples are recalculated with it.
 
     | Category | Per km | Driver allowance/day | Night/night | Extra hour | Local 8 h / 80 km |
     |---|---|---|---|---|---|
@@ -297,6 +300,31 @@ npm run dev              # API + worker + website; stop with Ctrl + C
 Open: http://localhost:3000 (website) · **http://admin.localhost:3000 (Super Admin panel)** ·
 **http://bareilly.localhost:3000/login (company dashboard; as `driver@demo-bareilly.test` → driver area)** · http://localhost:4000/api/v1/health · http://localhost:4000/api/docs (Swagger) · http://localhost:8025 (Mailpit inbox).
 Two demo companies (Phase 4): http://bareilly.localhost:4000/api/v1/tenant/public-profile · http://demo2.localhost:4000/api/v1/tenant/public-profile
+
+### Updating the dev database after new code (e.g. after Phase 7)
+New phases add database migrations. Run this once after pulling new code, before `npm run dev`:
+```powershell
+npm run services:start      # PostgreSQL must be running
+npx prisma migrate status   # read-only: lists the migrations not yet applied
+npm run db:migrate          # = prisma migrate deploy: applies ONLY the missing migrations, never resets
+npx prisma migrate status   # must now say "Database schema is up to date!"
+```
+Then restart `npm run dev` (Ctrl + C, then `npm run dev`).
+- **Never** run `npx prisma migrate dev` or `npx prisma migrate reset` on the dev database. Prisma suggests
+  `migrate dev`, but it can ask to reset (delete) the database.
+- The Phase 7 migration (`20261216083321_fleet_drivers`) only adds data:
+  - 5 new, empty tables;
+  - one new setting column with a default value;
+  - the `btree_gist` extension.
+
+  Nothing existing is deleted or changed. It was applied on the owner's PC on 2026-12-16.
+- A login page showing "Something went wrong", with an API error such as `column … does not exist`, means a
+  migration is missing. Run the steps above.
+- Demo fleet (optional): `npm run db:seed`.
+  - It adds the demo vehicles and drivers only to a demo company that has no vehicle categories and no drivers yet.
+  - It deletes nothing.
+  - It sets every demo login's password back to `DevOnly-Taxi-2026!`.
+  - It puts the demo companies' tagline and brand colour back to the demo values.
 
 Demo data: `npm run db:seed` (fake data; prints the logins; every demo password is `DevOnly-Taxi-2026!`; also unlocks demo accounts).
 Try login, password reset and Super Admin 2-step in Swagger: `docs/LOCAL_SETUP_WINDOWS.md` §8.

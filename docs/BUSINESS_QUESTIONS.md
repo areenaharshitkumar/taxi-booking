@@ -186,6 +186,9 @@ suggested default:
 - 🟡 **Q-P8-1 Rate card** (`09` Q4):
   - Does the Bareilly client have a rate card?
   - *Default:* placeholder demo rates. Each company changes them in its pricing screen.
+  - ⚠️ **These rates are demo placeholders only, not real prices.** The real rate card will come from the Bareilly
+    client. Until then the demo data and the worked examples (`docs/PRICING_EXAMPLES.md`) use these numbers. When
+    the real card arrives, the company enters it in the pricing screen, and the examples are recalculated with it.
 
     | Category | Per km | Driver allowance/day | Night/night | Extra hour | Local 8 h / 80 km |
     |---|---|---|---|---|---|
