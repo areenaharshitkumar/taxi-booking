@@ -17,6 +17,7 @@ import { RolesService } from '../auth/roles.service';
 import { AppError } from '../common/app-error';
 import { daysBetween, fromDbDateOrNull, todayIn } from '../common/dates';
 import type { ClientInfo } from '../common/request-context';
+import { fleetChecklistFacts, fleetDashboardFacts } from '../fleet/fleet-rules';
 import type { TenantPaymentDetails } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PlanAccessService } from '../plans/plan-access.service';
@@ -354,6 +355,7 @@ export class CompanyService {
 
   async checklist(): Promise<SetupChecklistView> {
     const tenantId = this.db.tenantId();
+    const hasFleet = (await this.plans.enabledModules()).has('fleet');
     const facts = await this.db.transaction(async (tx) => {
       const settings = await ensureSettings(tx, tenantId);
       return {
@@ -361,6 +363,7 @@ export class CompanyService {
         payment: (await tx.tenantPaymentDetails.count({ where: { tenantId } })) > 0,
         pages: await tx.tenantPage.count({ where: { tenantId } }),
         staff: await countStaff(tx, tenantId),
+        fleet: hasFleet ? await fleetChecklistFacts(tx, tenantId) : null,
       };
     });
     const step = (
@@ -376,9 +379,14 @@ export class CompanyService {
       step('pages', facts.pages >= PAGE_SLUGS.length),
       step('booking', facts.settings.bookingSettingsConfirmedAt !== null),
       step('staff', facts.staff > 0, true),
-      step('categories', false, false, 7),
-      step('vehicles', false, false, 7),
-      step('drivers', false, false, 7),
+      // Phase 7: required when the plan includes the fleet module, not shown otherwise (ADR-0016 §11).
+      ...(facts.fleet
+        ? [
+            step('categories', facts.fleet.categories),
+            step('vehicles', facts.fleet.vehicles),
+            step('drivers', facts.fleet.drivers),
+          ]
+        : []),
       step('pricing', false, false, 8),
       step('routes', false, false, 8),
     ];
@@ -399,9 +407,18 @@ export class CompanyService {
       this.roles.permissionsOf(tenant.id, user.userId),
       this.plans.enabledModules(),
     ]);
+    const hasFleet = modules.has('fleet');
+    const seesVehicles = hasFleet && permissions.has('fleet.read');
+    const seesDrivers = hasFleet && permissions.has('driver.read');
     const facts = await this.db.transaction(async (tx) => {
       const monthStart = `${todayIn().slice(0, 7)}-01`;
       return {
+        fleet:
+          seesVehicles || seesDrivers
+            ? await fleetDashboardFacts(tx, tenant.id, seesDrivers)
+            : null,
+        vehicleLimit: seesVehicles ? await this.plans.limitOf('VEHICLES', tx) : null,
+        driverLimit: seesDrivers ? await this.plans.limitOf('DRIVERS', tx) : null,
         row: await tx.tenant.findUniqueOrThrow({
           where: { id: tenant.id },
           select: { displayName: true },
@@ -467,6 +484,26 @@ export class CompanyService {
       customers:
         permissions.has('customer.read') && modules.has('customers')
           ? { total: facts.customers, newThisMonth: facts.newCustomers }
+          : null,
+      vehicles:
+        seesVehicles && facts.fleet
+          ? {
+              used: facts.fleet.vehiclesUsed,
+              max: facts.vehicleLimit,
+              maintenance: facts.fleet.maintenance,
+            }
+          : null,
+      drivers:
+        seesDrivers && facts.fleet
+          ? {
+              used: facts.fleet.driversUsed,
+              max: facts.driverLimit,
+              onLeaveToday: facts.fleet.onLeaveToday,
+            }
+          : null,
+      documents:
+        seesVehicles && facts.fleet
+          ? { expired: facts.fleet.expired, expiringSoon: facts.fleet.expiringSoon }
           : null,
       supportSession:
         canSeeCompany && facts.support

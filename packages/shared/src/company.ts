@@ -200,6 +200,12 @@ export interface DashboardView {
   } | null;
   staff: StaffLimitView | null;
   customers: { total: number; newThisMonth: number } | null;
+  /** Phase 7: vehicles counted towards the limit (ACTIVE + MAINTENANCE) and how many are in maintenance. */
+  vehicles: { used: number; max: number | null; maintenance: number } | null;
+  /** Phase 7: drivers counted towards the limit (ACTIVE + ON_LEAVE) and how many are away today. */
+  drivers: { used: number; max: number | null; onLeaveToday: number } | null;
+  /** Phase 7: vehicle documents (and driver licences, if the user may see drivers) expired / expiring soon. */
+  documents: { expired: number; expiringSoon: number } | null;
   /** An open platform support session, so the company always knows. */
   supportSession: { adminName: string; reason: string; expiresAt: string } | null;
   checklist: { doneCount: number; totalCount: number; complete: boolean } | null;

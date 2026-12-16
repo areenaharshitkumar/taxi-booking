@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type {
+  CustomerContactForDriver,
   DriverContactMode,
   DriverContactVisibility,
   FeatureFlagKey,
@@ -25,6 +26,7 @@ export interface BookingSettingsInput {
   roundingMode?: RoundingModeKey;
   driverContactVisibility?: DriverContactVisibility;
   driverContactMode?: DriverContactMode;
+  customerContactForDriver?: CustomerContactForDriver;
 }
 
 export interface BrandingInput {
@@ -51,6 +53,8 @@ export interface TenantSettingsView {
     roundingMode: RoundingModeKey;
     driverContactVisibility: DriverContactVisibility;
     driverContactMode: DriverContactMode;
+    /** Q-P7-5: when the assigned driver may see the customer's phone (applied to trips from Phase 9). */
+    customerContactForDriver: CustomerContactForDriver;
     /** When the booking settings were last confirmed or changed by a company user (setup checklist). */
     confirmedAt: string | null;
   };
@@ -133,6 +137,8 @@ export class TenantSettingsService {
     if (input.driverContactVisibility !== undefined)
       data.driverContactVisibility = input.driverContactVisibility;
     if (input.driverContactMode !== undefined) data.driverContactMode = input.driverContactMode;
+    if (input.customerContactForDriver !== undefined)
+      data.customerContactForDriver = input.customerContactForDriver;
     // A company user who saves the booking settings has checked them (setup checklist, ADR-0015 §11).
     if (actor.kind === 'user') data.bookingSettingsConfirmedAt = new Date();
     return this.update(actor, data, 'tenant.settings.updated', client);
@@ -270,6 +276,7 @@ export class TenantSettingsService {
         roundingMode: s.roundingMode,
         driverContactVisibility: s.driverContactVisibility,
         driverContactMode: s.driverContactMode,
+        customerContactForDriver: s.customerContactForDriver,
         confirmedAt: s.bookingSettingsConfirmedAt?.toISOString() ?? null,
       },
       branding: this.branding(s),

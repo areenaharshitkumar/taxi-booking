@@ -3,11 +3,12 @@ import {
   COUNTED_DRIVER_STATUSES,
   COUNTED_VEHICLE_STATUSES,
   type DriverStatus,
+  EXPIRY_WARNING_DAYS,
   type LimitView,
   type VehicleStatus,
 } from '@taxi/shared';
 import { AppError } from '../common/app-error';
-import { todayIn } from '../common/dates';
+import { addDays, todayIn, toDbDate } from '../common/dates';
 import { Prisma } from '../generated/prisma/client';
 import { PlanAccessService } from '../plans/plan-access.service';
 import type { Db } from '../prisma/prisma.service';
@@ -43,6 +44,79 @@ export function countDrivers(tx: Db, tenantId: string): Promise<number> {
 export async function companyToday(tx: Db, tenantId: string, now = new Date()): Promise<string> {
   const settings = await ensureSettings(tx, tenantId);
   return todayIn(settings.timezone, now);
+}
+
+export interface FleetDashboardFacts {
+  vehiclesUsed: number;
+  maintenance: number;
+  driversUsed: number;
+  /** Drivers (not inactive) with status ON_LEAVE or a leave entry covering today. */
+  onLeaveToday: number;
+  /** Vehicle documents, plus driver licences when `includeLicences`. Inactive and deleted ones are left out. */
+  expired: number;
+  expiringSoon: number;
+}
+
+/** Numbers for the dashboard tiles (ADR-0016 §11), in the company's time zone. Inside a tenant transaction. */
+export async function fleetDashboardFacts(
+  tx: Db,
+  tenantId: string,
+  includeLicences: boolean,
+): Promise<FleetDashboardFacts> {
+  const today = await companyToday(tx, tenantId);
+  const day = toDbDate(today);
+  const soon = toDbDate(addDays(today, EXPIRY_WARNING_DAYS));
+  const onRoadVehicle = { deletedAt: null, status: { not: 'INACTIVE' as const } };
+  const onRoadDriver = { tenantId, deletedAt: null, status: { not: 'INACTIVE' as const } };
+  const [vehiclesUsed, maintenance, driversUsed, onLeaveToday] = await Promise.all([
+    countVehicles(tx, tenantId),
+    tx.vehicle.count({ where: { tenantId, deletedAt: null, status: 'MAINTENANCE' } }),
+    countDrivers(tx, tenantId),
+    tx.driver.count({
+      where: {
+        ...onRoadDriver,
+        OR: [
+          { status: 'ON_LEAVE' },
+          { leave: { some: { startsOn: { lte: day }, endsOn: { gte: day } } } },
+        ],
+      },
+    }),
+  ]);
+  const [expiredDocs, soonDocs, expiredLicences, soonLicences] = await Promise.all([
+    tx.vehicleDocument.count({
+      where: { tenantId, expiryDate: { lt: day }, vehicle: onRoadVehicle },
+    }),
+    tx.vehicleDocument.count({
+      where: { tenantId, expiryDate: { gte: day, lte: soon }, vehicle: onRoadVehicle },
+    }),
+    includeLicences
+      ? tx.driver.count({ where: { ...onRoadDriver, licenceExpiry: { lt: day } } })
+      : 0,
+    includeLicences
+      ? tx.driver.count({ where: { ...onRoadDriver, licenceExpiry: { gte: day, lte: soon } } })
+      : 0,
+  ]);
+  return {
+    vehiclesUsed,
+    maintenance,
+    driversUsed,
+    onLeaveToday,
+    expired: expiredDocs + expiredLicences,
+    expiringSoon: soonDocs + soonLicences,
+  };
+}
+
+/** Setup checklist (ADR-0016 §11): at least one active category, and a vehicle and a driver on the road. */
+export async function fleetChecklistFacts(
+  tx: Db,
+  tenantId: string,
+): Promise<{ categories: boolean; vehicles: boolean; drivers: boolean }> {
+  const [categories, vehicles, drivers] = await Promise.all([
+    tx.vehicleCategory.count({ where: { tenantId, deletedAt: null, isActive: true } }),
+    tx.vehicle.count({ where: { tenantId, deletedAt: null, status: { not: 'INACTIVE' } } }),
+    tx.driver.count({ where: { tenantId, deletedAt: null, status: { not: 'INACTIVE' } } }),
+  ]);
+  return { categories: categories > 0, vehicles: vehicles > 0, drivers: drivers > 0 };
 }
 
 /** A unique-index violation (e.g. two people saving the same registration number at the same moment). */

@@ -367,17 +367,26 @@ describe('Company back office (Phase 6)', () => {
 
   describe('setup checklist and dashboard (FR-OWN-07)', () => {
     it('steps turn done as the Owner fills in the company; later-phase steps are listed but not counted', async () => {
+      // Without the demo fleet: the three fleet steps (Phase 7) are open as well.
+      await ctx.db.driverUnavailability.deleteMany({});
+      await ctx.db.vehicleDocument.deleteMany({});
+      await ctx.db.vehicle.deleteMany({});
+      await ctx.db.vehicleCategory.deleteMany({});
+      await ctx.db.driver.deleteMany({});
       const first = data<SetupChecklistView>(
         await owner.get('/api/v1/tenant/setup-checklist').expect(200),
       );
       expect(first).toEqual(
-        expect.objectContaining({ doneCount: 0, totalCount: 5, complete: false }),
+        expect.objectContaining({ doneCount: 0, totalCount: 8, complete: false }),
       );
       expect(first.steps.find((s) => s.key === 'staff')).toEqual(
         expect.objectContaining({ done: true, optional: true }),
       );
       expect(first.steps.find((s) => s.key === 'vehicles')).toEqual(
-        expect.objectContaining({ availableInPhase: 7 }),
+        expect.objectContaining({ done: false, optional: false, availableInPhase: null }),
+      );
+      expect(first.steps.find((s) => s.key === 'pricing')).toEqual(
+        expect.objectContaining({ availableInPhase: 8 }),
       );
       await owner
         .patch('/api/v1/tenant/website', {
@@ -401,7 +410,33 @@ describe('Company back office (Phase 6)', () => {
         await owner.get('/api/v1/tenant/setup-checklist').expect(200),
       );
       expect(done).toEqual(
-        expect.objectContaining({ doneCount: 5, totalCount: 5, complete: true }),
+        expect.objectContaining({ doneCount: 5, totalCount: 8, complete: false }),
+      );
+      // Phase 7: a category, a vehicle and a driver complete the checklist.
+      const sedan = data<{ id: string }>(
+        await owner.post('/api/v1/vehicle-categories', { name: 'Sedan', seats: 4 }).expect(201),
+      );
+      await owner
+        .post('/api/v1/vehicles', {
+          categoryId: sedan.id,
+          registrationNo: 'UP25AB1234',
+          makeModel: 'Maruti Dzire',
+          seatingCapacity: 4,
+        })
+        .expect(201);
+      await owner
+        .post('/api/v1/drivers', {
+          name: 'Ramesh Kumar',
+          mobile: '9876500001',
+          licenceNo: 'UP2520190012345',
+          licenceExpiry: '2030-06-30',
+        })
+        .expect(201);
+      const complete = data<SetupChecklistView>(
+        await owner.get('/api/v1/tenant/setup-checklist').expect(200),
+      );
+      expect(complete).toEqual(
+        expect.objectContaining({ doneCount: 8, totalCount: 8, complete: true }),
       );
     });
 
@@ -422,7 +457,7 @@ describe('Company back office (Phase 6)', () => {
           staff: { max: 15, used: 3 },
           customers: { total: 3, newThisMonth: 3 },
           supportSession: expect.objectContaining({ adminName: 'Demo Super Admin' }) as unknown,
-          checklist: expect.objectContaining({ totalCount: 5 }) as unknown,
+          checklist: expect.objectContaining({ totalCount: 8 }) as unknown,
         }),
       );
       expect(full.plan).toEqual(

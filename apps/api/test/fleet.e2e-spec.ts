@@ -1,5 +1,7 @@
 import type {
+  DashboardView,
   ExpiringView,
+  SetupChecklistView,
   VehicleCategoryView,
   VehicleDocumentView,
   VehicleListView,
@@ -401,6 +403,126 @@ describe('Fleet (Phase 7)', () => {
       );
       expect(wider.items.map((i) => i.docType)).toEqual(['INSURANCE', 'PUC', 'PERMIT']);
       await owner.get('/api/v1/fleet/expiring?days=91').expect(400);
+    });
+  });
+
+  describe('dashboard, checklist and the driver-phone setting (ADR-0016 §8, §11)', () => {
+    it('tiles count vehicles, drivers away today and expiring documents and licences', async () => {
+      const sedan = await addCategory(owner);
+      const car = await addVehicle(owner, sedan.id, 'UP25AB0001');
+      await addVehicle(owner, sedan.id, 'UP25AB0002', { status: 'MAINTENANCE' });
+      const parked = await addVehicle(owner, sedan.id, 'UP25AB0003', { status: 'INACTIVE' });
+      const doc = (vehicleId: string, docType: string, offset: number) =>
+        owner
+          .post(`/api/v1/vehicles/${vehicleId}/documents`, {
+            docType,
+            expiryDate: addDays(today(), offset),
+          })
+          .expect(201);
+      await doc(car.id, 'INSURANCE', -1);
+      await doc(car.id, 'PUC', 30);
+      await doc(car.id, 'RC', 31);
+      await doc(parked.id, 'PUC', -5); // inactive vehicle: not counted
+      const driver = (extra: Record<string, unknown>) =>
+        owner
+          .post('/api/v1/drivers', {
+            name: 'Test Driver',
+            mobile: '9876500001',
+            licenceExpiry: '2030-01-01',
+            ...extra,
+          })
+          .expect(201);
+      const away = data<{ id: string }>(await driver({ licenceNo: 'UP2500000000001' }));
+      await driver({ licenceNo: 'UP2500000000002', licenceExpiry: addDays(today(), 3) });
+      await driver({ licenceNo: 'UP2500000000003', status: 'ON_LEAVE' });
+      await driver({ licenceNo: 'UP2500000000004', status: 'INACTIVE' });
+      await owner
+        .post(`/api/v1/drivers/${away.id}/unavailability`, { fromDate: today(), toDate: today() })
+        .expect(201);
+
+      const full = data<DashboardView>(await owner.get('/api/v1/tenant/dashboard').expect(200));
+      expect(full).toEqual(
+        expect.objectContaining({
+          vehicles: { used: 2, max: 25, maintenance: 1 },
+          drivers: { used: 3, max: 40, onLeaveToday: 2 },
+          documents: { expired: 1, expiringSoon: 2 },
+        }),
+      );
+      // Without driver.read the licences are not counted, and there is no drivers tile.
+      const role = await ctx.db.role.findUniqueOrThrow({
+        where: { tenantId_key: { tenantId: ctx.seed.tenants.bareilly.id, key: 'manager' } },
+      });
+      await ctx.db.rolePermission.delete({
+        where: { roleId_permissionKey: { roleId: role.id, permissionKey: 'driver.read' } },
+      });
+      const manager = await loginAs(ctx, 'bareilly', 'manager');
+      const partial = data<DashboardView>(
+        await manager.get('/api/v1/tenant/dashboard').expect(200),
+      );
+      expect(partial).toEqual(
+        expect.objectContaining({
+          drivers: null,
+          documents: { expired: 1, expiringSoon: 1 },
+        }),
+      );
+      const accountant = await loginAs(ctx, 'bareilly', 'accountant');
+      expect(
+        data<DashboardView>(await accountant.get('/api/v1/tenant/dashboard').expect(200)),
+      ).toEqual(expect.objectContaining({ vehicles: null, drivers: null, documents: null }));
+    });
+
+    it('checklist: the fleet steps are real; without the fleet module they are not shown', async () => {
+      const steps = async () =>
+        data<SetupChecklistView>(await owner.get('/api/v1/tenant/setup-checklist').expect(200))
+          .steps;
+      expect(
+        (await steps()).filter((s) => ['categories', 'vehicles', 'drivers'].includes(s.key)),
+      ).toEqual([
+        expect.objectContaining({ key: 'categories', done: false, availableInPhase: null }),
+        expect.objectContaining({ key: 'vehicles', done: false, availableInPhase: null }),
+        expect.objectContaining({ key: 'drivers', done: false, availableInPhase: null }),
+      ]);
+      const sedan = await addCategory(owner);
+      await addVehicle(owner, sedan.id, 'UP25AB0001', { status: 'INACTIVE' });
+      const after = await steps();
+      expect(after.find((s) => s.key === 'categories')?.done).toBe(true);
+      // An inactive vehicle is not "on the road" yet.
+      expect(after.find((s) => s.key === 'vehicles')?.done).toBe(false);
+
+      await ctx.db.tenantModuleOverride.create({
+        data: {
+          tenantId: ctx.seed.tenants.bareilly.id,
+          moduleKey: 'fleet',
+          enabled: false,
+          reason: 'test: no fleet',
+        },
+      });
+      expect((await steps()).map((s) => s.key)).not.toContain('vehicles');
+      expect(data<DashboardView>(await owner.get('/api/v1/tenant/dashboard').expect(200))).toEqual(
+        expect.objectContaining({ vehicles: null, drivers: null, documents: null }),
+      );
+    });
+
+    it('Q-P7-5: the driver may see the customer’s phone from assignment (default) or never', async () => {
+      const settings = async () =>
+        data<{ booking: { customerContactForDriver: string } }>(
+          await owner.get('/api/v1/tenant/settings').expect(200),
+        ).booking.customerContactForDriver;
+      expect(await settings()).toBe('ASSIGNED_UNTIL_COMPLETE');
+      await owner
+        .patch('/api/v1/tenant/settings', { customerContactForDriver: 'HIDDEN' })
+        .expect(200);
+      expect(await settings()).toBe('HIDDEN');
+      await owner
+        .patch('/api/v1/tenant/settings', { customerContactForDriver: 'ALWAYS' })
+        .expect(400);
+      const entry = await ctx.db.auditLog.findFirstOrThrow({
+        where: { action: 'tenant.settings.updated', tenantId: ctx.seed.tenants.bareilly.id },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(entry.changes).toEqual({
+        customerContactForDriver: { from: 'ASSIGNED_UNTIL_COMPLETE', to: 'HIDDEN' },
+      });
     });
   });
 

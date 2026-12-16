@@ -12,7 +12,12 @@ import {
   Res,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { DRIVER_CONTACT_MODES, DRIVER_CONTACT_VISIBILITIES, ROUNDING_MODES } from '@taxi/shared';
+import {
+  CUSTOMER_CONTACTS_FOR_DRIVER,
+  DRIVER_CONTACT_MODES,
+  DRIVER_CONTACT_VISIBILITIES,
+  ROUNDING_MODES,
+} from '@taxi/shared';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { CurrentUser, Public, RequirePermissions } from '../auth/access.decorators';
@@ -65,6 +70,7 @@ export const bookingSchema = z
     roundingMode: z.enum(ROUNDING_MODES),
     driverContactVisibility: z.enum(DRIVER_CONTACT_VISIBILITIES),
     driverContactMode: z.enum(DRIVER_CONTACT_MODES),
+    customerContactForDriver: z.enum(CUSTOMER_CONTACTS_FOR_DRIVER),
   })
   .partial()
   .refine(atLeastOne, NOTHING_TO_CHANGE);

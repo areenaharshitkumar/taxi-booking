@@ -63,6 +63,8 @@ describe('Tenant settings API', () => {
         // Phase 6 (owner decision Q-P6-5) and the setup checklist.
         driverContactVisibility: 'ASSIGNED_UNTIL_COMPLETE',
         driverContactMode: 'SHOW_NUMBER',
+        // Phase 7 (owner decision Q-P7-5): applied to trips from Phase 9.
+        customerContactForDriver: 'ASSIGNED_UNTIL_COMPLETE',
         confirmedAt: null,
       },
       branding: {
